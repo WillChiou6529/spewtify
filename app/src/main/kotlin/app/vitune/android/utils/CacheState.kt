@@ -1,5 +1,7 @@
 package app.vitune.android.utils
 
+import app.vitune.android.service.PinnedDownloads
+import androidx.compose.ui.graphics.Color
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -50,21 +52,28 @@ fun PlaylistDownloadIcon(
     val (colorPalette) = LocalAppearance.current
 
     val isDownloading by downloadState.collectAsState()
+    val pinned by PinnedDownloads.state.collectAsState()
 
     AnimatedContent(
         targetState = isDownloading,
         label = "",
         transitionSpec = { fadeIn() togetherWith fadeOut() }
     ) { currentIsDownloading ->
+        // Spewtify：像 Spotify——全部下載好是綠色 ✓（再按一次取消下載，歌會變回一般快取、空間不夠時可被清），否則是 ↓
+        val ids = songs.map { it.mediaId }
+        val allDownloaded = ids.isNotEmpty() && ids.all { it in pinned || it.startsWith(LOCAL_KEY_PREFIX) } &&
+            ids.fastAll { isCached(mediaId = it, key = isDownloading) }
         when {
             currentIsDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
 
-            !songs.map { it.mediaId }.fastAll {
-                isCached(
-                    mediaId = it,
-                    key = isDownloading
-                )
-            } -> HeaderIconButton(
+            allDownloaded -> HeaderIconButton(
+                icon = R.drawable.check_circle,
+                color = Color(0xFF1ED760),
+                onClick = { PinnedDownloads.unpin(ids) },
+                modifier = modifier
+            )
+
+            else -> HeaderIconButton(
                 icon = R.drawable.download,
                 color = colorPalette.text,
                 onClick = {

@@ -183,10 +183,6 @@ fun LocalPlaylistSongs(
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp))
                             }
 
-                            PlaylistDownloadIcon(
-                                songs = songs.map { it.asMediaItem }.toImmutableList()
-                            )
-
                             HeaderIconButton(
                                 icon = R.drawable.ellipsis_horizontal,
                                 color = colorPalette.text,
@@ -278,6 +274,11 @@ fun LocalPlaylistSongs(
                             onPlay = {
                                 binder?.stopRadio()
                                 binder?.player?.forcePlayFromBeginning(songs.map { it.asMediaItem })
+                            },
+                            leadingContent = {
+                                if (songs.isNotEmpty()) PlaylistDownloadIcon(
+                                    songs = songs.map { it.asMediaItem }.toImmutableList()
+                                )
                             }
                         )
                     }

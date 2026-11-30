@@ -72,6 +72,12 @@ fun PlayerSettings() = with(PlayerPreferences) {
                 )
             }
             SwitchSettingsEntry(
+                title = stringResource(R.string.prefetch_upcoming),
+                text = stringResource(R.string.prefetch_upcoming_description),
+                isChecked = prefetchUpcoming,
+                onCheckedChange = { prefetchUpcoming = it }
+            )
+            SwitchSettingsEntry(
                 title = stringResource(R.string.persistent_queue),
                 text = stringResource(R.string.persistent_queue_description),
                 isChecked = persistentQueue,

@@ -36,7 +36,9 @@ fun SpotifyPlayRow(
     onShuffle: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
-    shuffleEnabled: Boolean = enabled
+    shuffleEnabled: Boolean = enabled,
+    /** 左邊的按鈕（像 Spotify 的「↓ 下載」）；放 PlaylistDownloadIcon */
+    leadingContent: @Composable () -> Unit = {}
 ) {
     val colorPalette = LocalAppearance.current.colorPalette
     Row(
@@ -46,6 +48,12 @@ fun SpotifyPlayRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.weight(1f)
+        ) {
+            leadingContent()
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

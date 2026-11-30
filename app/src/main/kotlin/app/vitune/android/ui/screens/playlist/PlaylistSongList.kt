@@ -154,9 +154,6 @@ fun PlaylistSongList(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            playlistPage?.songsPage?.items?.map(Innertube.SongItem::asMediaItem)
-                ?.let { PlaylistDownloadIcon(songs = it.toImmutableList()) }
-
             HeaderIconButton(
                 icon = R.drawable.add,
                 color = colorPalette.text,
@@ -224,6 +221,11 @@ fun PlaylistSongList(
                             onPlay = {
                                 binder?.stopRadio()
                                 binder?.player?.forcePlayFromBeginning(items.map(Innertube.SongItem::asMediaItem))
+                            },
+                            leadingContent = {
+                                if (items.isNotEmpty()) PlaylistDownloadIcon(
+                                    songs = items.map(Innertube.SongItem::asMediaItem).toImmutableList()
+                                )
                             }
                         )
                     }

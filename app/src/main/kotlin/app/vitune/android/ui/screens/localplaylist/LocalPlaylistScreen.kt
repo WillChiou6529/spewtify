@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.localplaylist
 
+import app.vitune.android.ui.components.themed.adaptiveMosaicContent
+import app.vitune.android.ui.components.themed.rememberPlaylistThumbnails
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,13 +53,15 @@ fun LocalPlaylistScreen(playlistId: Long) {
                     .collect { songs = it.toImmutableList() }
             }
 
-            val thumbnailContent = remember(playlist) {
+            // Spewtify：沒有自訂封面時，用前 4 首歌的封面拼成四格（像 Spotify）
+            val mosaicUrls = rememberPlaylistThumbnails(playlistId)
+            val thumbnailContent = remember(playlist, mosaicUrls) {
                 playlist?.thumbnail?.let { url ->
                     adaptiveThumbnailContent(
                         isLoading = false,
                         url = url
                     )
-                } ?: { }
+                } ?: adaptiveMosaicContent(mosaicUrls)
             }
 
             Scaffold(

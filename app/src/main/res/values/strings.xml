@@ -468,4 +468,7 @@
     <string name="mv_status_url_failed">found the MV but couldn\'t get the video</string>
     <string name="mv_status_play_failed">the video failed to play</string>
     <string name="mv_status_metered">not playing on mobile data (Wi-Fi only is on)</string>
+    <string name="offline_skipped">No connection — skipped to the next downloaded song</string>
+    <string name="prefetch_upcoming">Pre-download upcoming songs</string>
+    <string name="prefetch_upcoming_description">While online, save the next 10 songs in the queue so playback continues when you lose signal</string>
 </resources>

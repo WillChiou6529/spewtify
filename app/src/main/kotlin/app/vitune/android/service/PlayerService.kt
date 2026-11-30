@@ -506,6 +506,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
         maybeProcessRadio()
+        prefetchUpcoming()
 
         with(bitmapProvider) {
             when {
@@ -525,6 +526,41 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeSavePlayerQueue()
     }
 
+    /**
+     * Spewtify：有網路時先把待播清單接下來 10 首抓進快取（不算「下載」，空間不夠時會被清），
+     * 騎車進山區短暫沒訊號也能接著播。
+     */
+    private fun prefetchUpcoming() {
+        if (!PlayerPreferences.prefetchUpcoming || !isOnline()) return
+        val start = player.currentMediaItemIndex + 1
+        val end = minOf(player.mediaItemCount, start + PREFETCH_COUNT)
+        for (i in start until end) {
+            val item = runCatching { player.getMediaItemAt(i) }.getOrNull() ?: continue
+            if (item.mediaId.startsWith(LOCAL_KEY_PREFIX)) continue
+            if (runCatching { cache.isFullyCached(item.mediaId) }.getOrDefault(false)) continue
+            PrecacheService.scheduleCache(applicationContext, item, pin = false)
+        }
+    }
+
+    /**
+     * Spewtify：沒網路時，找下一首「整首都在快取裡」的歌（往後找，找不到再從頭找），跳過去接著播。
+     * 有找到回 true。
+     */
+    private fun skipToNextOfflinePlayable(): Boolean {
+        val count = player.mediaItemCount
+        if (count == 0) return false
+        val current = player.currentMediaItemIndex
+        val order = ((current + 1) until count) + (0 until current)
+        val target = order.firstOrNull { i ->
+            val id = runCatching { player.getMediaItemAt(i).mediaId }.getOrNull() ?: return@firstOrNull false
+            id.startsWith(LOCAL_KEY_PREFIX) || runCatching { cache.isFullyCached(id) }.getOrDefault(false)
+        } ?: return false
+        player.seekTo(target, 0L)
+        player.prepare()
+        player.play()
+        return true
+    }
+
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
 
@@ -535,6 +571,14 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             player.prepare()
             player.play()
             return
+        }
+
+        // Spewtify：沒訊號時不要停：跳到下一首已下載／已在快取的歌
+        if (!isOnline()) {
+            if (skipToNextOfflinePlayable()) {
+                toast(getString(R.string.offline_skipped))
+                return
+            }
         }
 
         if (!PlayerPreferences.skipOnError || !player.hasNextMediaItem()) return
@@ -1343,14 +1387,18 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private const val DEFAULT_CHUNK_LENGTH = 512 * 1024L
 
         fun createDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
+        private const val PREFETCH_COUNT = 10
+
         fun createCache(
             context: Context,
             directoryName: String = DEFAULT_CACHE_DIRECTORY,
             size: ExoPlayerDiskCacheSize = DataPreferences.exoPlayerDiskCacheMaxSize
         ) = with(context) {
+            // Spewtify：下載的歌不算進上限、不會被清（PinnedLruCacheEvictor）
+            PinnedDownloads.init(context)
             val cacheEvictor = when (size) {
                 ExoPlayerDiskCacheSize.Unlimited -> NoOpCacheEvictor()
-                else -> LeastRecentlyUsedCacheEvictor(size.bytes)
+                else -> PinnedLruCacheEvictor(size.bytes)
             }
 
             val directory = cacheDir.resolve(directoryName).apply {

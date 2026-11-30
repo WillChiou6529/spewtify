@@ -466,4 +466,7 @@
     <string name="mv_status_url_failed">有 MV，但取不到影片</string>
     <string name="mv_status_play_failed">影片播放失敗</string>
     <string name="mv_status_metered">用行動網路所以沒播（開了「只在 Wi-Fi」）</string>
+    <string name="offline_skipped">沒有網路，已跳到下一首已下載的歌</string>
+    <string name="prefetch_upcoming">自動預先下載接下來的歌</string>
+    <string name="prefetch_upcoming_description">有網路時先存好待播清單接下來 10 首，騎車進山區沒訊號也能接著播</string>
 </resources>

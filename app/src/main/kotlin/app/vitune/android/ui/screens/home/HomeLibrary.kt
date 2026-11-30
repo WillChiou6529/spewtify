@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.home
 
+import app.vitune.android.ui.components.themed.PlaylistMosaic
+import app.vitune.android.ui.components.themed.rememberPlaylistThumbnails
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,7 +76,9 @@ private data class LibraryRow(
     val sortName: String,
     val addedAt: Long,
     val group: Int,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    /** 自建播放清單：沒有自訂封面時，用前 4 首歌的封面拼成四格 */
+    val playlistId: Long? = null
 )
 
 /**
@@ -120,7 +124,7 @@ fun HomeLibrary(
                 LibraryRow(
                     key = "p:${p.id}", title = p.name, subtitle = "$playlistLabel • ${songsFormat.format(p.songCount)}",
                     thumbnailUrl = p.thumbnail, circle = false, sortName = p.name,
-                    addedAt = 0L, group = 0, onClick = { onPlaylistClick(p.id) }
+                    addedAt = 0L, group = 0, onClick = { onPlaylistClick(p.id) }, playlistId = p.id
                 )
             )
         }
@@ -346,7 +350,11 @@ private fun LibraryItemRow(row: LibraryRow) {
             .clickable(onClick = row.onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        AsyncImage(
+        if (row.playlistId != null && row.thumbnailUrl == null) PlaylistMosaic(
+            urls = rememberPlaylistThumbnails(row.playlistId),
+            size = Thumb,
+            modifier = Modifier.clip(shape)
+        ) else AsyncImage(
             model = row.thumbnailUrl?.thumbnail(Thumb.px),
             contentDescription = null,
             contentScale = ContentScale.Crop,

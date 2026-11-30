@@ -91,9 +91,7 @@ fun AlbumSongs(
                             )
                         },
                         {
-                            PlaylistDownloadIcon(
-                                songs = songs.map(Song::asMediaItem).toImmutableList()
-                            )
+                            // 下載鈕搬到綠色播放鍵左邊（SpotifyPlayRow）
                         }
                     )
 
@@ -107,6 +105,11 @@ fun AlbumSongs(
                         onPlay = {
                             binder?.stopRadio()
                             binder?.player?.forcePlayFromBeginning(songs.map(Song::asMediaItem))
+                        },
+                        leadingContent = {
+                            if (songs.isNotEmpty()) PlaylistDownloadIcon(
+                                songs = songs.map(Song::asMediaItem).toImmutableList()
+                            )
                         }
                     )
                 }

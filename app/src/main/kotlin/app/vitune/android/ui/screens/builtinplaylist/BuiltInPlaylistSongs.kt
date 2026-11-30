@@ -155,6 +155,11 @@ fun BuiltInPlaylistSongs(
             onPlay = {
                 binder?.stopRadio()
                 binder?.player?.forcePlayFromBeginning(shown.map(Song::asMediaItem))
+            },
+            leadingContent = {
+                if (builtInPlaylist != BuiltInPlaylist.Offline && shown.isNotEmpty()) PlaylistDownloadIcon(
+                    songs = shown.map(Song::asMediaItem).toImmutableList()
+                )
             }
         )
     }
@@ -230,9 +235,6 @@ fun BuiltInPlaylistSongs(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    if (builtInPlaylist != BuiltInPlaylist.Offline) PlaylistDownloadIcon(
-                        songs = shown.map(Song::asMediaItem).toImmutableList()
-                    )
 
                     if (builtInPlaylist.sortable) HeaderSongSortBy(
                         sortBy = sortBy,

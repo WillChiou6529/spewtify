@@ -242,8 +242,14 @@ class PrecacheService : DownloadService(
     }
 
     companion object {
-        fun scheduleCache(context: Context, mediaItem: MediaItem) {
+        /**
+         * pin＝使用者按了「下載」：這首歌之後不會被快取上限清掉（PinnedDownloads）。
+         * 自動預載待播清單用 pin = false（空間不夠時可以被清）。
+         */
+        fun scheduleCache(context: Context, mediaItem: MediaItem, pin: Boolean = true) {
             if (mediaItem.isLocal) return
+            PinnedDownloads.init(context)
+            if (pin) PinnedDownloads.pin(listOf(mediaItem.mediaId))
 
             val downloadRequest = DownloadRequest
                 .Builder(
