@@ -1,5 +1,6 @@
 package app.vitune.android.service
 
+import app.vitune.providers.innertube.utils.from
 import android.util.Log
 import app.vitune.providers.innertube.Innertube
 import app.vitune.providers.innertube.models.bodies.SearchBody
