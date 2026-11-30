@@ -137,15 +137,24 @@ object DailyMixes {
         }
     }
 
-    /** 曲風優先；曲風不到 2 個時用心情補。 */
+    /**
+     * 曲風優先；曲風不到 2 個時用心情補。
+     * 「經典」是跨曲風的老歌大雜燴（各種風格都有），放進 Daily Mix 會跟其他 Mix 重疊、聽起來很雜，
+     * 只在湊不到 2 個 Mix 時才拿來補（熱門合輯照樣有「經典」）。
+     */
     internal fun chooseTags(counts: List<TagCount>): List<TagCount> {
         val usable = counts.filter { it.count >= MIN_SONGS }
         val genres = usable.filter { Tag.fromId(it.tag)?.kind == TagKind.GENRE }.sortedByDescending { it.count }
         val moods = usable.filter { Tag.fromId(it.tag)?.kind == TagKind.MOOD }.sortedByDescending { it.count }
-        val chosen = genres.take(MAX_MIXES).toMutableList()
+        val (broad, focused) = genres.partition { Tag.fromId(it.tag) in BROAD_TAGS }
+        val chosen = focused.take(MAX_MIXES).toMutableList()
         if (chosen.size < MIN_MIXES) chosen += moods.take(MIN_MIXES - chosen.size)
+        if (chosen.size < MIN_MIXES) chosen += broad.take(MIN_MIXES - chosen.size)
         return chosen
     }
+
+    /** 跨曲風、太雜的分類：Daily Mix 盡量不用 */
+    private val BROAD_TAGS = setOf(Tag.CLASSIC)
 
     private suspend fun build(context: Context, day: Long): List<DailyMix> {
         val chosen = chooseTags(Database.favoriteTagCountsNow())

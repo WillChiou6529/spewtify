@@ -42,6 +42,7 @@ import app.vitune.android.preferences.PlayerPreferences
 import app.vitune.android.tagging.catching
 import app.vitune.providers.innertube.Innertube
 import app.vitune.providers.innertube.requests.officialMusicVideo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -134,20 +135,33 @@ private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?
     }
     // 連按下一首時，前幾首還沒找完就被取消，不會一直排隊跑 yt-dlp、跟真正要播的歌搶資源
     delay(700)
-    report(MvStatusKind.SEARCHING, title)
+    val before = MvDiagnostics.last
+    val searching = MvStatus(MvStatusKind.SEARCHING, title)
+    MvDiagnostics.last = searching
+    try {
+        findMvUrl(mediaId, title, artist)
+    } catch (e: CancellationException) {
+        // 找到一半被取消（換歌、收起播放畫面）：狀態不要停在「正在找」，還原成上一個
+        if (MvDiagnostics.last == searching) MvDiagnostics.last = before
+        throw e
+    }
+}
+
+private suspend fun findMvUrl(mediaId: String, title: String, artist: String?): String? {
     // 網路失敗（沒網路、逾時）不記住，下次展開再找；只有「確定沒有 MV」才記成 ""
-    val result = Innertube.officialMusicVideo(title, artist, mediaId) ?: return@withContext null
+    val result = Innertube.officialMusicVideo(title, artist, mediaId) ?: return null
     val mvId = result
         .onFailure { Log.w(TAG, "找 MV 失敗：$title", it) }
         .getOrElse {
+            if (it is CancellationException) throw it   // 被取消不是「找不到」
             report(MvStatusKind.SEARCH_FAILED, title)
-            return@withContext null
+            return null
         }
         ?: run {
             Log.i(TAG, "$title → 沒有 MV")
             report(MvStatusKind.NO_MV, title)
             mvUrlCache[mediaId] = ""
-            return@withContext null
+            return null
         }
     val url = catching { Dependencies.runVideoUrl(mvId) }
         .onFailure { Log.w(TAG, "取 MV 網址失敗：$mvId", it) }
@@ -156,11 +170,11 @@ private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?
         ?: run {
             report(MvStatusKind.URL_FAILED, title)
             mvFailedAt[mediaId] = System.currentTimeMillis()
-            return@withContext null
+            return null
         }
     Log.i(TAG, "$title → MV $mvId")
     mvUrlCache[mediaId] = url
-    url
+    return url
 }
 
 /**
