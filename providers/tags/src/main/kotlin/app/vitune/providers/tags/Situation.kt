@@ -13,7 +13,7 @@ enum class Situation(
 ) {
     STUDY("study", "讀書", "Study", mapOf(
         Tag.FOCUS to 1.0f, Tag.CLASSICAL to 0.9f, Tag.LOFI to 0.9f, Tag.JAZZ to 0.7f, Tag.CHILL to 0.6f,
-        Tag.SOUNDTRACK to 0.5f,
+        Tag.SOUNDTRACK to 0.5f, Tag.SOFT_POP to 0.3f,
         Tag.METAL to -1.0f, Tag.PARTY to -0.8f, Tag.WORKOUT to -0.8f, Tag.ENERGY to -0.5f, Tag.HIPHOP to -0.4f
     )),
     WORKOUT("workout", "健身", "Workout", mapOf(
@@ -23,14 +23,15 @@ enum class Situation(
     )),
     SLEEP("sleep", "睡前", "Bedtime", mapOf(
         Tag.SLEEP to 1.0f, Tag.CHILL to 0.8f, Tag.CLASSICAL to 0.7f, Tag.LOFI to 0.7f, Tag.BALLAD to 0.5f,
-        Tag.JAZZ to 0.5f, Tag.ROMANCE to 0.3f, Tag.FOLK to 0.3f,
+        Tag.JAZZ to 0.5f, Tag.ROMANCE to 0.3f, Tag.FOLK to 0.3f, Tag.COUNTRY to 0.3f, Tag.SOFT_POP to 0.4f,
         Tag.WORKOUT to -1.0f, Tag.ENERGY to -1.0f, Tag.PARTY to -1.0f, Tag.METAL to -1.0f,
         Tag.ELECTRONIC to -0.6f, Tag.HIPHOP to -0.6f, Tag.ROCK to -0.5f
     )),
     DRIVE("drive", "開車", "Driving", mapOf(
         Tag.COMMUTE to 1.0f, Tag.FEEL_GOOD to 0.8f, Tag.POP to 0.6f, Tag.ROCK to 0.6f, Tag.CPOP to 0.5f,
         Tag.ENERGY to 0.5f, Tag.INDIE to 0.5f, Tag.ELECTRONIC to 0.4f, Tag.RNB to 0.4f, Tag.JPOP to 0.4f,
-        Tag.KPOP to 0.4f,
+        Tag.KPOP to 0.4f, Tag.TAIWANESE to 0.5f, Tag.CANTOPOP to 0.5f, Tag.COUNTRY to 0.5f, Tag.SOFT_POP to 0.4f,
+        Tag.CLASSIC to 0.4f,
         Tag.SLEEP to -1.0f, Tag.CLASSICAL to -0.3f
     )),
     /** 騎重機：要夠帶勁、節奏推進，太慢太抒情的不要。 */

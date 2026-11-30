@@ -91,6 +91,15 @@ fun EditTagsDialog(songId: String, onDismiss: () -> Unit) {
             Tag.entries.filter { it.kind == TagKind.MOOD }.forEach { t ->
                 CheckRow(tagDisplayName(t.id), checked[t.id] == true) { checked[t.id] = !(checked[t.id] ?: false) }
             }
+            // Spewtify：年代只能選一個（選了另一個就把原本的取消）
+            Section(stringResource(R.string.tag_section_decades))
+            Tag.entries.filter { it.kind == TagKind.DECADE }.forEach { t ->
+                CheckRow(tagDisplayName(t.id), checked[t.id] == true) {
+                    val on = !(checked[t.id] ?: false)
+                    if (on) Tag.entries.filter { it.kind == TagKind.DECADE }.forEach { checked[it.id] = false }
+                    checked[t.id] = on
+                }
+            }
         }
 
         Row(

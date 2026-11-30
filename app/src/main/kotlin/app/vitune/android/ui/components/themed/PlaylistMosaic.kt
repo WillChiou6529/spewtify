@@ -54,7 +54,7 @@ fun PlaylistMosaic(
 ) {
     val colorPalette = LocalAppearance.current.colorPalette
     val px = size.px
-    val distinct = urls.distinct()
+    val distinct = remember(urls) { urls.distinct() }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -64,7 +64,7 @@ fun PlaylistMosaic(
     ) {
         when {
             distinct.size >= 4 -> Column(modifier = Modifier.fillMaxSize()) {
-                listOf(urls.take(2), urls.drop(2).take(2)).forEach { pair ->
+                listOf(distinct.take(2), distinct.drop(2).take(2)).forEach { pair ->
                     Row(modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)) {

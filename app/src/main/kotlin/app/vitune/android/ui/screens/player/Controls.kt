@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.player
 
+import androidx.compose.ui.platform.LocalContext
+import app.vitune.android.utils.toast
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.vitune.android.service.LOCAL_KEY_PREFIX
@@ -498,6 +500,7 @@ private fun PlayButton(
 private fun SpotifyArtistNames(media: UiMedia, modifier: Modifier = Modifier) {
     val (colorPalette, typography) = LocalAppearance.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var artists by remember(media.id) { mutableStateOf<List<Info>?>(null) }
 
     LaunchedEffect(media.id) {
@@ -522,6 +525,7 @@ private fun SpotifyArtistNames(media: UiMedia, modifier: Modifier = Modifier) {
                         fromMusicShelfRendererContent = Innertube.ArtistItem::from
                     )?.getOrNull()?.items?.firstOrNull()?.info?.endpoint?.browseId
                         ?.let { artistSongsRoute.global(it) }
+                        ?: context.toast(context.getString(R.string.artist_not_found))
                 }
             }
         ) else list.forEachIndexed { i, artist ->

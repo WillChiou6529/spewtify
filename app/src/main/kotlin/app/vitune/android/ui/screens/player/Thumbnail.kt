@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.player
 
+import androidx.compose.ui.platform.LocalContext
+import app.vitune.android.service.isOnline
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Companion.Left
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection.Companion.Right
@@ -253,7 +255,10 @@ fun Thumbnail(
 
                         is PlayableFormatNotFoundException -> stringResource(R.string.error_unplayable)
 
-                        is UnplayableException -> stringResource(R.string.error_source_deleted)
+                        // Spewtify：沒網路時是網路問題；有網路才可能是下架／地區限制／暫時被擋
+                        is UnplayableException ->
+                            if (LocalContext.current.isOnline()) stringResource(R.string.error_unavailable_now)
+                            else stringResource(R.string.error_network)
 
                         is LoginRequiredException, is RestrictedVideoException ->
                             stringResource(R.string.error_server_restrictions)

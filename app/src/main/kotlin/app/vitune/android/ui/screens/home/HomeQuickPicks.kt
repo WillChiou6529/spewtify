@@ -586,7 +586,6 @@ fun QuickPicks(
                         // 點合輯先開清單頁（看得到有哪些歌），在清單頁按播放才播
                         TopMixRow(
                             mixes = topMixes,
-                            loadingId = null,
                             contentPadding = endPaddingValues,
                             onClick = { mix -> onTopMixClick(mix.id) }
                         )

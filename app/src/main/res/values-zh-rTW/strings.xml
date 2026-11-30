@@ -493,4 +493,7 @@
     <string name="download_removed">已取消下載</string>
     <string name="top_mix_refresh_failed">換一批失敗，已保留原本的清單</string>
     <string name="artist_no_songs">找不到這位歌手的歌曲</string>
+    <string name="error_unavailable_now">這首暫時取不到（可能已下架、地區限制，或 YouTube 暫時擋住），請稍後再試</string>
+    <string name="tag_section_decades">年代</string>
+    <string name="artist_not_found">找不到這位歌手</string>
 </resources>

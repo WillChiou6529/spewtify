@@ -131,10 +131,9 @@ fun PlayerActionRow(
             )
             Slider(
                 value = level,
-                onValueChange = {
-                    level = it
-                    PlayerPreferences.appVolume = it
-                },
+                onValueChange = { level = it },
+                // 放開才存設定（拖曳中不要一直寫檔）；播放服務聽到設定變化就套用
+                onValueChangeFinished = { PlayerPreferences.appVolume = level },
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
                     activeTrackColor = Color(0xFF1ED760),

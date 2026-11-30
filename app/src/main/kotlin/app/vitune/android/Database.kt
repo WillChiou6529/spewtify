@@ -1,5 +1,6 @@
 package app.vitune.android
 
+import app.vitune.android.models.TagThumbnail
 import app.vitune.android.models.ArtistCount
 import android.content.ContentValues
 import android.database.SQLException
@@ -872,11 +873,22 @@ interface DatabaseAccessor {
         """
         SELECT SongTag.tag AS tag, COUNT(DISTINCT SongTag.songId) AS count
         FROM SongTag JOIN Song ON Song.id = SongTag.songId
-        WHERE Song.likedAt IS NOT NULL AND SongTag.weight > 0
+        WHERE Song.likedAt IS NOT NULL AND NOT Song.blacklisted AND SongTag.weight > 0
         GROUP BY SongTag.tag ORDER BY count DESC
         """
     )
     fun favoriteTagCountsNow(): List<TagCount>
+
+    /** Spewtify 熱門合輯封面：每個分類的收藏歌封面（最常聽的在前），一次查完、程式裡每類取 4 張 */
+    @Query(
+        """
+        SELECT SongTag.tag AS tag, Song.thumbnailUrl AS thumbnailUrl
+        FROM SongTag JOIN Song ON Song.id = SongTag.songId
+        WHERE SongTag.weight > 0 AND Song.likedAt IS NOT NULL AND NOT Song.blacklisted AND Song.thumbnailUrl IS NOT NULL
+        ORDER BY SongTag.tag, Song.totalPlayTimeMs DESC
+        """
+    )
+    fun likedTagThumbnailsNow(): List<TagThumbnail>
 
     /** Daily Mix 用：該分類的收藏，最常聽的排前面。 */
     @Query(
@@ -901,7 +913,7 @@ interface DatabaseAccessor {
         JOIN SongArtistMap ON Song.id = SongArtistMap.songId
         JOIN Artist ON Artist.id = SongArtistMap.artistId
         WHERE Song.likedAt IS NOT NULL AND NOT Song.blacklisted
-        GROUP BY Artist.id ORDER BY count DESC LIMIT :limit
+        GROUP BY Artist.id ORDER BY count DESC, Artist.name LIMIT :limit
         """
     )
     fun topLikedArtistsNow(limit: Int): List<ArtistCount>

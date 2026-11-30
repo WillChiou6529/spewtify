@@ -52,6 +52,9 @@ object TopMixes {
 
     suspend fun list(): List<TopMix> = withContext(Dispatchers.IO) {
         val counts = Database.favoriteTagCountsNow().associate { it.tag to it.count }
+        // 一次查完所有分類的封面（原本每個分類各查一次，開首頁要 40 幾次查詢）
+        val covers = catching { Database.likedTagThumbnailsNow() }.getOrDefault(emptyList())
+            .groupBy({ it.tag }, { it.thumbnailUrl })
         val tagMixes = Tag.entries.map { tag ->
             val own = counts[tag.id] ?: 0
             TopMix(
@@ -65,7 +68,7 @@ object TopMixes {
                 artistId = null,
                 name = tagDisplayName(tag.id),
                 ownCount = own,
-                ownCovers = if (own > 0) Database.songsWithTag(tag.id, 4).mapNotNull { it.thumbnailUrl } else emptyList()
+                ownCovers = covers[tag.id].orEmpty().distinct().take(4)
             )
         }
         val artistMixes = catching { Database.topLikedArtistsNow(MAX_ARTISTS) }.getOrDefault(emptyList())

@@ -48,7 +48,6 @@ private val MixCard = 150.dp
 @Composable
 fun TopMixRow(
     mixes: List<TopMix>,
-    loadingId: String?,
     onClick: (TopMix) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues()
@@ -56,8 +55,7 @@ fun TopMixRow(
     items(items = mixes, key = { it.id }) { mix ->
         TopMixCard(
             mix = mix,
-            loading = loadingId == mix.id,
-            onClick = { if (loadingId == null) onClick(mix) },
+            onClick = { onClick(mix) },
             modifier = Modifier.padding(start = 16.dp)
         )
     }
@@ -66,7 +64,6 @@ fun TopMixRow(
 @Composable
 private fun TopMixCard(
     mix: TopMix,
-    loading: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -129,14 +126,6 @@ private fun TopMixCard(
                     .align(Alignment.BottomStart)
                     .padding(10.dp)
             )
-            if (loading) Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(32.dp))
-            }
         }
         BasicText(
             text = if (mix.ownCount > 0) stringResource(R.string.format_top_mix_subtitle, mix.ownCount)

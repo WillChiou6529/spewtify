@@ -47,7 +47,7 @@ object SongTagger {
     // 4：新增台語、粵語、鄉村、經典、軟式流行、6 個年代（更新後自動全部重新分類一次）
     private const val RULES_VERSION = 4
     private const val BATCH = 50
-    private const val MAX_PER_RUN = 500
+    internal const val MAX_PER_RUN = 500
     private const val ARTIST_MIN_HITS = 1
     private const val SEARCHED_WEIGHT = 0.6f
     private const val ARTIST_MIN_SHARE = 0.2f
@@ -228,12 +228,26 @@ class SongTagWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // 分類完順便把今天的 Daily Mix 算好，首頁打開就有，不用當場連網路
         catching { DailyMixes.load(applicationContext, force = outcome.processed > 0) }
             .onFailure { Log.w(TAG, "預先產生 Daily Mix 失敗", it) }
+        if (outcome.processed >= SongTagger.MAX_PER_RUN) scheduleContinue(applicationContext)
         return Result.success()
     }
 
     companion object {
         private const val PERIODIC = "song_tag_periodic"
         private const val NOW = "song_tag_now"
+        private const val CONTINUE = "song_tag_continue"
+
+        /** 這一輪跑滿 500 首、還有沒分類的：1 分鐘後接著跑 */
+        fun scheduleContinue(context: Context) = runCatching {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                CONTINUE,
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<SongTagWorker>()
+                    .setConstraints(constraints)
+                    .setInitialDelay(1, TimeUnit.MINUTES)
+                    .build()
+            )
+        }.onFailure { Log.w(TAG, "排下一輪分類失敗", it) }
 
         private val constraints = Constraints(requiredNetworkType = NetworkType.CONNECTED)
 

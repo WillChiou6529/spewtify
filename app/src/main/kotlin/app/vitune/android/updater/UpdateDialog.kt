@@ -1,5 +1,7 @@
 package app.vitune.android.updater
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
@@ -176,15 +178,23 @@ fun AutoUpdateCheck() {
     val context = LocalContext.current
     var release by remember { mutableStateOf<Release?>(null) }
 
+    val prefs = remember { context.getSharedPreferences("spewtify_update", Context.MODE_PRIVATE) }
+
     LaunchedEffect(Unit) {
-        val prefs = context.getSharedPreferences("spewtify_update", Context.MODE_PRIVATE)
+        // 上次更新下載的安裝檔（已經裝好了）清掉，省 20 幾 MB
+        withContext(Dispatchers.IO) { runCatching { File(context.cacheDir, "update").deleteRecursively() } }
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("last_check", 0L) < 6.hours.inWholeMilliseconds) return@LaunchedEffect
         val result = AppUpdate.newerRelease()
-        // 網路失敗不記時間，下次開 App 再查
-        if (result.isSuccess) prefs.edit().putLong("last_check", now).apply()
+        // 網路失敗不記時間，下次開 App 再查；有新版時等使用者關掉對話框才記（旋轉螢幕時對話框不會消失）
+        if (result.isSuccess && result.getOrNull() == null) prefs.edit().putLong("last_check", now).apply()
         release = result.getOrNull()
     }
 
-    release?.let { UpdateDialog(release = it, onDismiss = { release = null }) }
+    release?.let {
+        UpdateDialog(release = it, onDismiss = {
+            prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
+            release = null
+        })
+    }
 }

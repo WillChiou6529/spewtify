@@ -495,4 +495,7 @@
     <string name="download_removed">Download removed</string>
     <string name="top_mix_refresh_failed">Couldn\'t refresh. Keeping your current list</string>
     <string name="artist_no_songs">No songs found for this artist</string>
+    <string name="error_unavailable_now">Couldn\'t get this song right now (it may be removed, region-locked, or temporarily blocked by YouTube). Try again later</string>
+    <string name="tag_section_decades">Decade</string>
+    <string name="artist_not_found">Couldn\'t find this artist</string>
 </resources>

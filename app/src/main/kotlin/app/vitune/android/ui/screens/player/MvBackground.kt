@@ -68,6 +68,10 @@ private object MvCache {
 /** 歌曲 id → MV 影像網址（"" = 這首沒有 MV）。App 關掉前有效；網址大約幾小時後過期，失敗會重抓。 */
 private val mvUrlCache = ConcurrentHashMap<String, String>()
 
+/** 取 MV 網址失敗的時間：5 分鐘內不重跑 yt-dlp（每次展開播放畫面都重跑很耗電） */
+private val mvFailedAt = ConcurrentHashMap<String, Long>()
+private const val MV_RETRY_AFTER_MS = 5 * 60 * 1000L
+
 /** 目前是不是不計費網路（Wi-Fi）；網路切換時會跟著變（Wi-Fi 換成行動網路，MV 立刻停）。 */
 @Composable
 private fun rememberIsUnmetered(): Boolean {
@@ -123,6 +127,7 @@ private fun report(kind: MvStatusKind, title: String?) {
 }
 
 private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?): String? = withContext(Dispatchers.IO) {
+    mvFailedAt[mediaId]?.let { if (System.currentTimeMillis() - it < MV_RETRY_AFTER_MS) return@withContext null }
     mvUrlCache[mediaId]?.let { cached ->
         if (cached.isEmpty()) report(MvStatusKind.NO_MV, title)
         return@withContext cached.ifEmpty { null }
@@ -150,6 +155,7 @@ private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?
         ?.takeIf { it.isNotEmpty() }
         ?: run {
             report(MvStatusKind.URL_FAILED, title)
+            mvFailedAt[mediaId] = System.currentTimeMillis()
             return@withContext null
         }
     Log.i(TAG, "$title → MV $mvId")

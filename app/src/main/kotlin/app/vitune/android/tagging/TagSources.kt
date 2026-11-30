@@ -52,12 +52,21 @@ object TagSources {
 
     private val mutex = Mutex()
     private var decadeSections: Map<Tag, List<String>>? = null
+    /** 年代頁抓失敗的時間：1 分鐘內不重打（好幾個年代合輯同時要時不要排隊各打一次） */
+    private var decadeFailedAt = 0L
+
+    /** 歌單 id 快取（20 分鐘）：點合輯、換一批、抓封面不用每次重新搜尋 */
+    private val idsCache = java.util.concurrent.ConcurrentHashMap<Tag, Pair<Long, List<String>>>()
+    private const val IDS_TTL_MS = 20 * 60 * 1000L
 
     /** 這個分類的歌單 id（官方優先，沒有就年代區塊，再沒有就搜尋）；網路失敗回空清單。 */
     suspend fun playlistIds(tag: Tag, context: YtContext = YtTagIndex.ytContext()): List<String> {
-        OfficialPlaylists.playlistIds(tag, context).takeIf { it.isNotEmpty() }?.let { return it }
-        if (tag.kind == TagKind.DECADE) decadePlaylistIds(context)[tag]?.takeIf { it.isNotEmpty() }?.let { return it }
-        return searchPlaylistIds(tag, context)
+        idsCache[tag]?.takeIf { System.currentTimeMillis() - it.first < IDS_TTL_MS }?.let { return it.second }
+        val ids = OfficialPlaylists.playlistIds(tag, context).takeIf { it.isNotEmpty() }
+            ?: (if (tag.kind == TagKind.DECADE) decadePlaylistIds(context)[tag]?.takeIf { it.isNotEmpty() } else null)
+            ?: searchPlaylistIds(tag, context)
+        if (ids.isNotEmpty()) idsCache[tag] = System.currentTimeMillis() to ids
+        return ids
     }
 
     /** 搜尋歌單（每個關鍵字前 4 個）；不在 searchQueries 裡的用「英文名 hits」 */
@@ -80,6 +89,7 @@ object TagSources {
     /** 官方「年代」分類頁：區塊名稱（1970s…）→ 歌單 id；記憶體快取到 App 關掉 */
     suspend fun decadePlaylistIds(context: YtContext = YtTagIndex.ytContext()): Map<Tag, List<String>> = mutex.withLock {
         decadeSections?.let { return@withLock it }
+        if (System.currentTimeMillis() - decadeFailedAt < 60_000L) return@withLock emptyMap()
         val root = Innertube.browse(BrowseBody(context = context, browseId = "FEmusic_moods_and_genres"))?.getOrNull()
         val decades = root?.items.orEmpty()
             .flatMap { it.items }
@@ -93,7 +103,7 @@ object TagSources {
             val tag = TagNormalizer.normalize(section.title)?.takeIf { it.kind == TagKind.DECADE } ?: return@mapNotNull null
             tag to section.items.filterIsInstance<Innertube.PlaylistItem>().mapNotNull { it.info?.endpoint?.browseId }
         }.toMap()
-        if (map.isNotEmpty()) decadeSections = map
+        if (map.isNotEmpty()) decadeSections = map else decadeFailedAt = System.currentTimeMillis()
         Log.i(TAG, "年代區塊：${map.keys.joinToString { it.id }}")
         map
     }
