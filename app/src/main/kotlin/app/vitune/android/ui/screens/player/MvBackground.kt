@@ -51,7 +51,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "MvBackground"
 
-/** MV 影片的磁碟快取（50MB，最久沒看的先刪）；跟播歌的快取分開，不會擠掉歌曲快取。 */
+/** MV 影片的磁碟快取（300MB，最久沒看的先刪；1080p 一首約 100MB）；跟播歌的快取分開，不會擠掉歌曲快取。 */
 @OptIn(UnstableApi::class)
 private object MvCache {
     @Volatile
@@ -60,14 +60,23 @@ private object MvCache {
     fun get(context: Context): SimpleCache = cache ?: synchronized(this) {
         cache ?: SimpleCache(
             File(context.applicationContext.cacheDir, "mv_cache"),
-            LeastRecentlyUsedCacheEvictor(50L * 1024 * 1024),
+            LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024),
             StandaloneDatabaseProvider(context.applicationContext)
         ).also { cache = it }
     }
 }
 
-/** 歌曲 id → MV 影像網址（"" = 這首沒有 MV）。App 關掉前有效；網址大約幾小時後過期，失敗會重抓。 */
+/** 歌曲 id → MV 的影片 id（"" = 這首沒有 MV）。換畫質（Wi-Fi／行動網路）時不用重新搜尋。 */
+private val mvIdCache = ConcurrentHashMap<String, String>()
+
+/** 「歌曲 id@畫質」→ MV 影像網址。App 關掉前有效；網址大約幾小時後過期，播放失敗會重抓。 */
 private val mvUrlCache = ConcurrentHashMap<String, String>()
+
+private fun urlKey(mediaId: String, maxHeight: Int) = "$mediaId@$maxHeight"
+
+/** MV 畫質上限：Wi-Fi 1080p、行動網路 720p（MV 裁切成直的再放大，360p 會很糊） */
+private const val MV_HEIGHT_WIFI = 1080
+private const val MV_HEIGHT_METERED = 720
 
 /** 取 MV 網址失敗的時間：5 分鐘內不重跑 yt-dlp（每次展開播放畫面都重跑很耗電） */
 private val mvFailedAt = ConcurrentHashMap<String, Long>()
@@ -127,19 +136,20 @@ private fun report(kind: MvStatusKind, title: String?) {
     MvDiagnostics.last = MvStatus(kind, title.orEmpty())
 }
 
-private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?): String? = withContext(Dispatchers.IO) {
+private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?, maxHeight: Int): String? = withContext(Dispatchers.IO) {
     mvFailedAt[mediaId]?.let { if (System.currentTimeMillis() - it < MV_RETRY_AFTER_MS) return@withContext null }
-    mvUrlCache[mediaId]?.let { cached ->
-        if (cached.isEmpty()) report(MvStatusKind.NO_MV, title)
-        return@withContext cached.ifEmpty { null }
+    if (mvIdCache[mediaId]?.isEmpty() == true) {
+        report(MvStatusKind.NO_MV, title)
+        return@withContext null
     }
+    mvUrlCache[urlKey(mediaId, maxHeight)]?.let { return@withContext it }
     // 連按下一首時，前幾首還沒找完就被取消，不會一直排隊跑 yt-dlp、跟真正要播的歌搶資源
     delay(700)
     val before = MvDiagnostics.last
     val searching = MvStatus(MvStatusKind.SEARCHING, title)
     MvDiagnostics.last = searching
     try {
-        findMvUrl(mediaId, title, artist)
+        findMvUrl(mediaId, title, artist, maxHeight)
     } catch (e: CancellationException) {
         // 找到一半被取消（換歌、收起播放畫面）：狀態不要停在「正在找」，還原成上一個
         if (MvDiagnostics.last == searching) MvDiagnostics.last = before
@@ -147,8 +157,24 @@ private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?
     }
 }
 
-private suspend fun findMvUrl(mediaId: String, title: String, artist: String?): String? {
-    // 網路失敗（沒網路、逾時）不記住，下次展開再找；只有「確定沒有 MV」才記成 ""
+private suspend fun findMvUrl(mediaId: String, title: String, artist: String?, maxHeight: Int): String? {
+    val mvId = mvIdCache[mediaId] ?: searchMvId(mediaId, title, artist) ?: return null
+    val url = catching { Dependencies.runVideoUrl(mvId, maxHeight) }
+        .onFailure { Log.w(TAG, "取 MV 網址失敗：$mvId", it) }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?: run {
+            report(MvStatusKind.URL_FAILED, title)
+            mvFailedAt[mediaId] = System.currentTimeMillis()
+            return null
+        }
+    Log.i(TAG, "$title → MV $mvId（${maxHeight}p 以下）")
+    mvUrlCache[urlKey(mediaId, maxHeight)] = url
+    return url
+}
+
+/** 找這首歌的官方 MV 影片 id；網路失敗（沒網路、逾時）回 null 不記住，下次展開再找；確定沒有 MV 才記成 "" */
+private suspend fun searchMvId(mediaId: String, title: String, artist: String?): String? {
     val result = Innertube.officialMusicVideo(title, artist, mediaId) ?: return null
     val mvId = result
         .onFailure { Log.w(TAG, "找 MV 失敗：$title", it) }
@@ -160,21 +186,11 @@ private suspend fun findMvUrl(mediaId: String, title: String, artist: String?): 
         ?: run {
             Log.i(TAG, "$title → 沒有 MV")
             report(MvStatusKind.NO_MV, title)
-            mvUrlCache[mediaId] = ""
+            mvIdCache[mediaId] = ""
             return null
         }
-    val url = catching { Dependencies.runVideoUrl(mvId) }
-        .onFailure { Log.w(TAG, "取 MV 網址失敗：$mvId", it) }
-        .getOrNull()
-        ?.takeIf { it.isNotEmpty() }
-        ?: run {
-            report(MvStatusKind.URL_FAILED, title)
-            mvFailedAt[mediaId] = System.currentTimeMillis()
-            return null
-        }
-    Log.i(TAG, "$title → MV $mvId")
-    mvUrlCache[mediaId] = url
-    return url
+    mvIdCache[mediaId] = mvId
+    return mvId
 }
 
 /**
@@ -204,13 +220,14 @@ fun MvBackground(
         if (blockedByMeteredNetwork) report(MvStatusKind.SKIPPED_METERED, mediaItem?.mediaMetadata?.title?.toString())
     }
 
-    val url by produceState<String?>(initialValue = null, mediaId, enabled) {
+    val maxHeight = if (unmetered) MV_HEIGHT_WIFI else MV_HEIGHT_METERED
+    val url by produceState<String?>(initialValue = null, mediaId, enabled, maxHeight) {
         value = null
         onShowing(false)
         if (!enabled || mediaId == null) return@produceState
         val metadata = mediaItem?.mediaMetadata ?: return@produceState
         val title = metadata.title?.toString() ?: return@produceState
-        value = resolveMvUrl(mediaId, title, metadata.artist?.toString())
+        value = resolveMvUrl(mediaId, title, metadata.artist?.toString(), maxHeight)
     }
 
     val currentUrl = url ?: return
@@ -255,14 +272,14 @@ fun MvBackground(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Log.w(TAG, "MV 播放失敗", error)
                 report(MvStatusKind.PLAY_FAILED, mediaItem?.mediaMetadata?.title?.toString())
-                mediaId?.let { mvUrlCache.remove(it) }   // 網址可能過期，下次重抓
+                mediaId?.let { mvUrlCache.remove(urlKey(it, maxHeight)) }   // 網址可能過期，下次重抓
                 onShowing(false)
             }
         }
         player.addListener(listener)
         player.setVideoTextureView(textureView)
         // 網址每次取都不一樣（有時效參數），快取 key 用歌曲 id 才能重複用
-        player.setMediaItem(MediaItem.Builder().setUri(currentUrl).setCustomCacheKey("mv:$mediaId").build())
+        player.setMediaItem(MediaItem.Builder().setUri(currentUrl).setCustomCacheKey("mv:$mediaId:$maxHeight").build())
         player.prepare()
         // 從跟歌差不多的位置開始，像「這首歌的片段」
         player.seekTo(audioPositionMs().coerceAtLeast(0L))

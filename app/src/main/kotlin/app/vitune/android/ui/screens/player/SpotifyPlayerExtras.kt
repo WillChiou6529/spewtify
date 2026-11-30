@@ -6,6 +6,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import kotlin.math.roundToInt
 import app.vitune.android.preferences.PlayerPreferences
+import app.vitune.android.utils.toast
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -91,6 +92,20 @@ fun PlayerActionRow(
             modifier = Modifier.size(22.dp)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // Spewtify：MV 開關（綠色＝背景播 MV；灰色＝只顯示歌曲封面）；跟設定頁「MV 背景」是同一個開關
+            if (canShare) {
+                val mvOn = PlayerPreferences.mvBackground
+                IconButton(
+                    icon = R.drawable.film,
+                    color = if (mvOn) Color(0xFF1ED760) else colorPalette.textDisabled,
+                    onClick = {
+                        PlayerPreferences.mvBackground = !mvOn
+                        context.toast(context.getString(if (mvOn) R.string.mv_turned_off else R.string.mv_turned_on))
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(28.dp))
+            }
             // Spewtify：App 內音量（點一下展開滑桿）
             IconButton(
                 icon = R.drawable.volume_up,

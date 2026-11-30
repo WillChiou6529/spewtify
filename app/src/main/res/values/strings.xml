@@ -308,7 +308,7 @@
     <string name="mv_background">Music video background</string>
     <string name="mv_background_description">Play the official music video (muted, looping) behind the player; shows the cover when there is none</string>
     <string name="mv_background_wifi_only">Music video on Wi-Fi only</string>
-    <string name="mv_background_wifi_only_description">Saves mobile data (360p video uses about 1–3 MB per minute)</string>
+    <string name="mv_background_wifi_only_description">Saves mobile data (720p on mobile data uses about 10–15 MB per minute)</string>
     <string name="piped">Piped</string>
     <string name="instance">Instance</string>
     <string name="click_to_select">Click to select</string>
@@ -460,6 +460,8 @@
     <string name="vibe_official_playlists">Playlists for this mood</string>
     <string name="vibe_nothing">Nothing found for this one yet</string>
     <string name="app_volume">Volume</string>
+    <string name="mv_turned_on">Music video on</string>
+    <string name="mv_turned_off">Music video off. Showing the cover art</string>
     <string name="format_mv_status">Last MV: %1$s — %2$s</string>
     <string name="mv_status_searching">looking for the MV…</string>
     <string name="mv_status_playing">playing</string>

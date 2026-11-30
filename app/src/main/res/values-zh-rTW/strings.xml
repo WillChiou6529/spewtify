@@ -309,7 +309,7 @@
     <string name="mv_background">播放畫面背景放 MV</string>
     <string name="mv_background_description">有官方 MV 的歌，在播放畫面背景靜音循環播放 MV 片段；沒有 MV 就顯示封面</string>
     <string name="mv_background_wifi_only">MV 只在 Wi-Fi 播</string>
-    <string name="mv_background_wifi_only_description">省行動數據（360p 影片每分鐘約 1～3 MB）</string>
+    <string name="mv_background_wifi_only_description">省行動數據（行動網路播 720p，每分鐘約 10～15 MB）</string>
     <string name="piped">Piped</string>
     <string name="instance">實例</string>
     <string name="click_to_select">點選選擇</string>
@@ -458,6 +458,8 @@
     <string name="vibe_official_playlists">相關播放清單</string>
     <string name="vibe_nothing">這個分類暫時找不到歌</string>
     <string name="app_volume">音量</string>
+    <string name="mv_turned_on">已開啟 MV</string>
+    <string name="mv_turned_off">已關閉 MV，改顯示歌曲封面</string>
     <string name="format_mv_status">最近一首 MV：%1$s — %2$s</string>
     <string name="mv_status_searching">正在找 MV…</string>
     <string name="mv_status_playing">播放中</string>

@@ -615,9 +615,9 @@ object Dependencies {
         .callAttr("download", quickjsPath.absolutePath, id)
         .toString()
 
-    /** Spewtify：MV 背景用的低畫質影像網址（yt-dlp）；空字串＝拿不到。 */
-    fun runVideoUrl(id: String): String = module
-        .callAttr("video_url", quickjsPath.absolutePath, id)
+    /** Spewtify：MV 背景用的影像網址（yt-dlp，maxHeight 以下最高畫質）；空字串＝拿不到。 */
+    fun runVideoUrl(id: String, maxHeight: Int): String = module
+        .callAttr("video_url", quickjsPath.absolutePath, id, maxHeight)
         .toString()
 
     fun upgradeYoutubeDl(packageName: String = "yt-dlp"): Boolean {
