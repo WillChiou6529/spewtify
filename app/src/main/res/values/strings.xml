@@ -475,4 +475,7 @@
     <string name="format_top_mix">%1$s Mix</string>
     <string name="format_top_mix_subtitle">%1$d of your songs + picks</string>
     <string name="top_mix_discover">New picks for you</string>
+    <string name="format_top_mix_count">%1$d songs · %2$d from your library</string>
+    <string name="top_mix_generating">Making your mix…</string>
+    <string name="top_mix_refresh">Shuffle in new songs</string>
 </resources>

@@ -163,7 +163,10 @@ class PrecacheService : DownloadService(
                 .receiveAsFlow()
                 .debounce(100.milliseconds)
                 .collect { downloadManager ->
-                    mutableDownloadState.update { !downloadManager.isIdle }
+                    // Spewtify：只有使用者按「下載」的歌在下載時才顯示上方讀取條；自動預載待播清單不打擾
+                    mutableDownloadState.update {
+                        downloadManager.currentDownloads.any { PinnedDownloads.isPinned(it.request.id) }
+                    }
                 }
         }
 

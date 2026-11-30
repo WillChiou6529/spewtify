@@ -121,7 +121,8 @@ fun QuickPicks(
     onSearchClick: () -> Unit,
     onFavoritesClick: () -> Unit = {},
     onLocalPlaylistClick: (Long) -> Unit = {},
-    onSettingsClick: () -> Unit = {}
+    onSettingsClick: () -> Unit = {},
+    onTopMixClick: (String) -> Unit = {}
 ) {
     val (colorPalette, typography) = LocalAppearance.current
     val binder = LocalPlayerServiceBinder.current
@@ -147,7 +148,6 @@ fun QuickPicks(
     val topMixes by produceState(initialValue = TopMixes.lastList, retryKey) {
         value = catching { TopMixes.list() }.getOrDefault(value)
     }
-    var loadingMix by remember { mutableStateOf<String?>(null) }
 
     // Spewtify：排行榜（台灣、全球、日韓美）與台灣熱門藝人，記憶體快取 1 小時
     val chartCards by produceState(initialValue = Charts.lastHomeCards, retryKey) {
@@ -583,20 +583,12 @@ fun QuickPicks(
                             style = sectionTitleStyle,
                             modifier = sectionTextModifier
                         )
+                        // 點合輯先開清單頁（看得到有哪些歌），在清單頁按播放才播
                         TopMixRow(
                             mixes = topMixes,
-                            loadingId = loadingMix,
+                            loadingId = null,
                             contentPadding = endPaddingValues,
-                            onClick = { mix ->
-                                loadingMix = mix.id
-                                coroutineScope.launch {
-                                    try {
-                                        playTopMix(mix, binder, context)
-                                    } finally {
-                                        loadingMix = null
-                                    }
-                                }
-                            }
+                            onClick = { mix -> onTopMixClick(mix.id) }
                         )
                     }
 

@@ -5,6 +5,11 @@ import app.vitune.android.Database
 import app.vitune.android.models.Song
 import app.vitune.providers.tags.Tag
 import app.vitune.providers.tags.TagKind
+import app.vitune.providers.innertube.Innertube
+import app.vitune.providers.innertube.models.NavigationEndpoint
+import app.vitune.providers.innertube.models.bodies.BrowseBody
+import app.vitune.providers.innertube.requests.artistPage
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -80,6 +85,49 @@ object TopMixes {
         (artistMixes + tagMixes)
             .sortedWith(compareByDescending<TopMix> { it.ownCount }.thenBy { it.kind.ordinal })
             .also { lastList = it }
+    }
+
+    /** 合輯頁的內容：歌單（約 50 首）＋歌手合輯播完要接的電台 */
+    data class MixContent(
+        val songs: List<MixSong>,
+        val ownCount: Int,
+        val freshCount: Int,
+        val radio: NavigationEndpoint.Endpoint.Watch? = null
+    )
+
+    /** 產生過的合輯內容（記憶體，App 關掉前有效）：回上一頁再點進來不用重抓、歌單也不會變 */
+    private val contents = ConcurrentHashMap<String, MixContent>()
+
+    fun find(mixId: String): TopMix? = lastList.firstOrNull { it.id == mixId }
+
+    fun cachedContent(mixId: String): MixContent? = contents[mixId]
+
+    /** 合輯頁要顯示的歌；refresh＝重新產生（換一批） */
+    suspend fun content(mixId: String, refresh: Boolean = false): MixContent? {
+        if (!refresh) contents[mixId]?.let { return it }
+        val mix = find(mixId) ?: list().firstOrNull { it.id == mixId } ?: return null
+        val result = if (mix.kind == MixKind.ARTIST) artistContent(mix)
+        else songs(mix).let { MixContent(it.songs, it.ownCount, it.freshCount) }
+        if (result.songs.isNotEmpty()) contents[mixId] = result
+        return result
+    }
+
+    /** 歌手合輯：收藏裡他的歌（洗牌）＋他的熱門歌曲；播完接他的電台 */
+    private suspend fun artistContent(mix: TopMix): MixContent = withContext(Dispatchers.IO) {
+        val artistId = mix.artistId ?: return@withContext MixContent(emptyList(), 0, 0)
+        val own = artistSongs(artistId).shuffled()
+            .map { MixSong(it.id, it.title, it.artistsText, it.durationText, it.thumbnailUrl, own = true) }
+        val page = withTimeoutOrNull(FRESH_TIMEOUT_MS) {
+            catching { Innertube.artistPage(BrowseBody(browseId = artistId))?.getOrNull() }.getOrNull()
+        }
+        val ownIds = own.mapTo(HashSet()) { it.id }
+        val top = page?.songs.orEmpty().mapNotNull { it.toMixSong() }.filter { it.id !in ownIds }
+        MixContent(
+            songs = DailyMixes.interleave(own, top, ownRun = 2, recRun = 1),
+            ownCount = own.size,
+            freshCount = top.size,
+            radio = page?.radioEndpoint
+        )
     }
 
     /** 歌手合輯：收藏裡這位歌手的歌（最常聽的在前，播放時會洗牌） */

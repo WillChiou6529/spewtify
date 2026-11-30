@@ -1,5 +1,6 @@
 package app.vitune.android.ui.screens.home
 
+import app.vitune.android.ui.screens.topMixRoute
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,7 +99,8 @@ fun HomeScreen() {
                                 builtInPlaylistRoute(app.vitune.core.data.enums.BuiltInPlaylist.Favorites)
                             },
                             onLocalPlaylistClick = { localPlaylistRoute(it) },
-                            onSettingsClick = { settingsRoute() }
+                            onSettingsClick = { settingsRoute() },
+                            onTopMixClick = { topMixRoute(it) }
                         )
 
                         SpewtifyNav.TAB_SEARCH -> HomeSearch(
