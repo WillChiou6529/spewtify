@@ -520,6 +520,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         mediaItemState.update { mediaItem }
 
+        midSongRetries.clear()
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
         maybeProcessRadio()
@@ -621,6 +622,44 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         if (playbackState == Player.STATE_READY) consecutiveErrors = 0
     }
 
+    /** 這首歌播到一半出錯、已經原地重試幾次了（換歌就清掉） */
+    private val midSongRetries = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** 播到一半提早結束、已經從斷點接回去過的歌（同一首只接一次，避免卡在同一個地方一直重來） */
+    private val earlyEndRescued = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /**
+     * Spewtify：歌還沒播完就「自己結束」跳到下一首（快取裡只有前半段、卻被記成整首），
+     * 把這首的長度紀錄清掉，回到斷點接著從網路抓後半段。
+     */
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int
+    ) {
+        if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return
+        val id = oldPosition.mediaItem?.mediaId ?: return
+        if (id.startsWith(LOCAL_KEY_PREFIX)) return
+        val duration = runCatching {
+            player.currentTimeline.getWindow(oldPosition.mediaItemIndex, Timeline.Window()).durationMs
+        }.getOrNull() ?: return
+        if (duration == C.TIME_UNSET || duration <= 0) return
+        val endedAt = oldPosition.positionMs
+        if (duration - endedAt < EARLY_END_TOLERANCE_MS) return
+        if (!earlyEndRescued.add(id)) return
+        Log.w(TAG, "$id 提早結束（$endedAt／$duration ms），清掉長度紀錄、從斷點接著播")
+        runCatching {
+            cache.applyContentMetadataMutations(
+                id,
+                androidx.media3.datasource.cache.ContentMetadataMutations()
+                    .remove(androidx.media3.datasource.cache.ContentMetadata.KEY_CONTENT_LENGTH)
+            )
+        }.onFailure { Log.w(TAG, "清長度紀錄失敗：$id", it) }
+        player.seekTo(oldPosition.mediaItemIndex, endedAt)
+        player.prepare()
+        player.play()
+    }
+
     /**
      * Spewtify：沒網路時，往後找下一首「整首都在快取裡」的歌跳過去接著播
      * （佇列循環開著才繞回開頭）。判斷要查資料庫，所以在背景算、主執行緒跳。
@@ -679,6 +718,28 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return
         }
 
+        // Spewtify：已經播了一段才出錯（訊號差、網址過期、連線被切），多半是暫時的：
+        // 先從斷點原地重試（等 2、4 秒），兩次都不行才跳下一首
+        val failing = player.currentMediaItem
+        if (
+            failing != null && !failing.mediaId.startsWith(LOCAL_KEY_PREFIX) &&
+            player.currentPosition >= MID_SONG_MS
+        ) {
+            val id = failing.mediaId
+            val tries = midSongRetries.merge(id, 1, Int::plus) ?: 1
+            if (tries <= MAX_MID_SONG_RETRIES) {
+                Log.w(TAG, "$id 播到 ${player.currentPosition} ms 出錯（${error.errorCodeName}），第 $tries 次原地重試", error)
+                consecutiveErrors--
+                handler.postDelayed({
+                    if (player.currentMediaItem?.mediaId == id && player.playerError != null) {
+                        player.prepare()
+                        player.play()
+                    }
+                }, 2_000L * tries)
+                return
+            }
+        }
+
         if (!PlayerPreferences.skipOnError || !player.hasNextMediaItem()) return
 
         val prev = player.currentMediaItem ?: return
@@ -691,9 +752,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .setOnlyAlertOnce(true)
                 .setContentIntent(activityPendingIntent<MainActivity>())
                 .setContentText(
-                    prev.mediaMetadata.title?.let {
+                    // 附上錯誤代碼，使用者回報時看得出是哪一種問題（網路、網址、格式…）
+                    (prev.mediaMetadata.title?.let {
                         getString(R.string.skip_on_error_notification, it)
-                    } ?: getString(R.string.skip_on_error_notification_unknown_song)
+                    } ?: getString(R.string.skip_on_error_notification_unknown_song)) +
+                        "（${error.errorCodeName}）"
                 )
                 .setContentTitle(getString(R.string.skip_on_error))
         }
@@ -1222,7 +1285,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         /* extractorsFactory = */
         DefaultExtractorsFactory()
     ).setLoadErrorHandlingPolicy(
-        object : DefaultLoadErrorHandlingPolicy() {
+        object : DefaultLoadErrorHandlingPolicy(LOAD_RETRY_COUNT) {
             override fun isEligibleForFallback(exception: IOException) = true
         }
     )
@@ -1488,6 +1551,16 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private const val PREFETCH_COUNT = 10
         private const val PREFETCH_DELAY_MS = 3_000L
         private const val MAX_CONSECUTIVE_ERRORS = 5
+
+        /** 播超過這麼久才出錯＝「播到一半」，先原地重試不跳歌 */
+        private const val MID_SONG_MS = 5_000L
+        private const val MAX_MID_SONG_RETRIES = 2
+
+        /** 離歌曲長度還差這麼多就「結束」＝提早結束（正常結尾誤差在 1 秒內） */
+        private const val EARLY_END_TOLERANCE_MS = 5_000L
+
+        /** 讀取失敗的重試次數（預設 3 次約 3 秒；6 次約 15 秒，騎車過隧道、訊號差比較撐得住） */
+        private const val LOAD_RETRY_COUNT = 6
         private const val ALTERNATIVE_TIMEOUT_MS = 6_000L
 
         fun createCache(
