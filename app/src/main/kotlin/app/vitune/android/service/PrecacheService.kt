@@ -139,6 +139,7 @@ class PrecacheService : DownloadService(
 
     @kotlin.OptIn(FlowPreview::class)
     override fun getDownloadManager(): DownloadManager {
+        PinnedDownloads.init(this)
         runCatching {
             if (bound) unbindService(serviceConnection)
             bindService(intent<PlayerService>(), serviceConnection, BIND_AUTO_CREATE)
@@ -191,11 +192,23 @@ class PrecacheService : DownloadService(
                     override fun onIdle(downloadManager: DownloadManager) =
                         mutableDownloadState.update { false }
 
+                    // Spewtify：舊版的「自動預載」是排進這裡的（沒有按「下載」的歌），新版改在播放服務裡安靜地存；
+                    // 佇列裡還沒下載完的那些直接拿掉，不然關掉設定後還是會一直跑讀取條和通知
+                    override fun onInitialized(downloadManager: DownloadManager) {
+                        downloadManager.currentDownloads
+                            .filter { it.isLeftoverPrefetch() }
+                            .forEach { downloadManager.removeDownload(it.request.id) }
+                        downloadQueue.trySend(downloadManager)
+                    }
+
                     override fun onDownloadChanged(
                         downloadManager: DownloadManager,
                         download: Download,
                         finalException: Exception?
-                    ) = downloadQueue.trySend(downloadManager).let { }
+                    ) {
+                        if (download.isLeftoverPrefetch()) downloadManager.removeDownload(download.request.id)
+                        downloadQueue.trySend(downloadManager)
+                    }
 
                     override fun onDownloadRemoved(
                         downloadManager: DownloadManager,
@@ -205,6 +218,10 @@ class PrecacheService : DownloadService(
             )
         }
     }
+
+    /** 沒按「下載」、還沒下載完的（舊版自動預載留下的）；下載完的留著當一般快取，不刪 */
+    private fun Download.isLeftoverPrefetch() =
+        !PinnedDownloads.isPinned(request.id) && state != Download.STATE_COMPLETED && state != Download.STATE_REMOVING
 
     override fun getScheduler() = WorkManagerScheduler(this, DOWNLOAD_WORK_NAME)
 

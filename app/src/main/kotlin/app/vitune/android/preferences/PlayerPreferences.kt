@@ -62,7 +62,8 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var lyricsShowSystemBars by boolean(true)
 
     /** Spewtify：有網路時先把待播清單接下來 10 首抓進快取，短暫沒訊號（騎車進山區）也能接著播 */
-    var prefetchUpcoming by boolean(true)
+    val prefetchUpcomingProperty = boolean(true)
+    var prefetchUpcoming by prefetchUpcomingProperty
     /** Spewtify：預設開——有一首取不到串流時跳下一首，不要整個停住 */
     var skipOnError by boolean(true)
     var handleAudioFocus by boolean(true)

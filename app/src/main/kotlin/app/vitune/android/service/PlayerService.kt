@@ -1,5 +1,10 @@
 package app.vitune.android.service
 
+import kotlinx.coroutines.CancellationException
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.CacheDataSource
+import kotlinx.coroutines.runInterruptible
+import android.util.Log
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -388,6 +393,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             subscribe(PlayerPreferences.volumeNormalizationBaseGainProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.volumeNormalizationProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.appVolumeProperty) { applyAppVolume() }
+            subscribe(PlayerPreferences.prefetchUpcomingProperty) { on ->
+                if (on) prefetchUpcoming() else {
+                    prefetchJob?.cancel()
+                    prefetchJob = null
+                }
+            }
             subscribe(PlayerPreferences.sponsorBlockEnabledProperty) { maybeSponsorBlock() }
 
             launch {
@@ -530,15 +541,55 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
      * Spewtify：有網路時先把待播清單接下來 10 首抓進快取（不算「下載」，空間不夠時會被清），
      * 騎車進山區短暫沒訊號也能接著播。
      */
+    private var prefetchJob: Job? = null
+
+    /** 預載用的資料來源：跟「下載」一樣寫進同一個快取，但不經過下載服務（沒有通知、沒有讀取條） */
+    private val prefetchDataSourceFactory by lazy {
+        CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(
+                createYouTubeDataSourceResolverFactory(
+                    context = applicationContext,
+                    cache = cache,
+                    chunkLength = null
+                )
+            )
+    }
+
     private fun prefetchUpcoming() {
+        prefetchJob?.cancel()
+        prefetchJob = null
         if (!PlayerPreferences.prefetchUpcoming || !isOnline()) return
         val start = player.currentMediaItemIndex + 1
         val end = minOf(player.mediaItemCount, start + PREFETCH_COUNT)
-        for (i in start until end) {
-            val item = runCatching { player.getMediaItemAt(i) }.getOrNull() ?: continue
-            if (item.mediaId.startsWith(LOCAL_KEY_PREFIX)) continue
-            if (runCatching { cache.isFullyCached(item.mediaId) }.getOrDefault(false)) continue
-            PrecacheService.scheduleCache(applicationContext, item, pin = false)
+        val ids = (start until end).mapNotNull { i ->
+            runCatching { player.getMediaItemAt(i).mediaId }.getOrNull()
+        }.filter { id ->
+            !id.startsWith(LOCAL_KEY_PREFIX) && !runCatching { cache.isFullyCached(id) }.getOrDefault(false)
+        }
+        if (ids.isEmpty()) return
+        // 一次存一首，在背景安靜進行；換歌、關掉設定、斷網就停
+        prefetchJob = coroutineScope.launch {
+            for (id in ids) {
+                if (!isActive || !PlayerPreferences.prefetchUpcoming || !isOnline()) break
+                val writer = CacheWriter(
+                    prefetchDataSourceFactory.createDataSource(),
+                    DataSpec.Builder()
+                        .setUri("https://youtube.com/watch?v=$id".toUri())
+                        .setKey(id)
+                        .build(),
+                    null,
+                    null
+                )
+                try {
+                    runInterruptible { writer.cache() }
+                } catch (e: CancellationException) {
+                    writer.cancel()
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Prefetch", "預載失敗：$id", e)
+                }
+            }
         }
     }
 
