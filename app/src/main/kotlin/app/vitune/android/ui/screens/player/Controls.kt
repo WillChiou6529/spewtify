@@ -1,5 +1,14 @@
 package app.vitune.android.ui.screens.player
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import app.vitune.android.service.LOCAL_KEY_PREFIX
+import app.vitune.providers.tags.TitleCleaner
+import app.vitune.providers.innertube.Innertube
+import app.vitune.providers.innertube.models.bodies.SearchBody
+import app.vitune.providers.innertube.requests.searchPage
+import app.vitune.providers.innertube.utils.from
+import app.vitune.android.ui.screens.artistSongsRoute
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
@@ -170,12 +179,7 @@ private fun SpotifyControls(
                         BasicText(text = title, style = typography.l.bold.copy(color = colorPalette.text), maxLines = 1)
                     }
                 }
-                BasicText(
-                    text = media.artist,
-                    style = typography.s.copy(color = colorPalette.textSecondary),
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
+                SpotifyArtistNames(media = media, modifier = Modifier.padding(top = 2.dp))
             }
             IconButton(
                 icon = if (likedAt == null) R.drawable.add_circle else R.drawable.check_circle,
@@ -483,6 +487,52 @@ private fun PlayButton(
                 .align(Alignment.Center)
                 .size(32.dp)
         )
+    }
+}
+
+/**
+ * Spewtify：播放畫面歌手名稱，可以點——點了收起播放畫面、開這位歌手的所有歌曲（可依熱門／發行日期排序）。
+ * 有好幾位歌手時每個名字各自可以點；資料庫沒有歌手對應時，用名字搜尋找到歌手。
+ */
+@Composable
+private fun SpotifyArtistNames(media: UiMedia, modifier: Modifier = Modifier) {
+    val (colorPalette, typography) = LocalAppearance.current
+    val scope = rememberCoroutineScope()
+    var artists by remember(media.id) { mutableStateOf<List<Info>?>(null) }
+
+    LaunchedEffect(media.id) {
+        artists = withContext(Dispatchers.IO) {
+            runCatching { Database.songArtistInfo(media.id) }.getOrNull()?.filter { !it.name.isNullOrBlank() }
+                ?.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    val style = typography.s.copy(color = colorPalette.textSecondary)
+    val list = artists
+    FadingRow(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (list == null) BasicText(
+            text = media.artist,
+            style = style,
+            maxLines = 1,
+            modifier = Modifier.clickable(enabled = media.artist.isNotBlank() && !media.id.startsWith(LOCAL_KEY_PREFIX)) {
+                scope.launch {
+                    val name = TitleCleaner.primaryArtist(media.artist) ?: media.artist
+                    Innertube.searchPage(
+                        body = SearchBody(query = name, params = Innertube.SearchFilter.Artist.value),
+                        fromMusicShelfRendererContent = Innertube.ArtistItem::from
+                    )?.getOrNull()?.items?.firstOrNull()?.info?.endpoint?.browseId
+                        ?.let { artistSongsRoute.global(it) }
+                }
+            }
+        ) else list.forEachIndexed { i, artist ->
+            if (i > 0) BasicText(text = ", ", style = style)
+            BasicText(
+                text = artist.name.orEmpty(),
+                style = style,
+                maxLines = 1,
+                modifier = Modifier.clickable { artistSongsRoute.global(artist.id) }
+            )
+        }
     }
 }
 

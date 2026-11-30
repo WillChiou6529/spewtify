@@ -478,4 +478,13 @@
     <string name="format_top_mix_count">%1$d songs · %2$d from your library</string>
     <string name="top_mix_generating">Making your mix…</string>
     <string name="top_mix_refresh">Shuffle in new songs</string>
+    <string name="format_artist_all_songs">All songs by %1$s</string>
+    <string name="format_song_count">%1$d songs</string>
+    <string name="sort_popular">Popular</string>
+    <string name="sort_release_date">Release date</string>
+    <string name="sort_most_popular_first">↓ Most popular first</string>
+    <string name="sort_least_popular_first">↑ Least popular first</string>
+    <string name="sort_newest_first">↓ Newest first</string>
+    <string name="sort_oldest_first">↑ Oldest first</string>
+    <string name="sort_release_loading">Looking up release years from albums and singles…</string>
 </resources>

@@ -476,4 +476,13 @@
     <string name="format_top_mix_count">%1$d 首 · 收藏 %2$d 首</string>
     <string name="top_mix_generating">正在產生合輯…</string>
     <string name="top_mix_refresh">換一批</string>
+    <string name="format_artist_all_songs">%1$s 的所有歌曲</string>
+    <string name="format_song_count">%1$d 首</string>
+    <string name="sort_popular">熱門</string>
+    <string name="sort_release_date">發行日期</string>
+    <string name="sort_most_popular_first">↓ 最熱門在上</string>
+    <string name="sort_least_popular_first">↑ 最冷門在上</string>
+    <string name="sort_newest_first">↓ 最新在上</string>
+    <string name="sort_oldest_first">↑ 最舊在上</string>
+    <string name="sort_release_loading">正在從專輯和單曲查發行年份…</string>
 </resources>

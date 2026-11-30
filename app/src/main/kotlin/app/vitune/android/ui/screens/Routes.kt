@@ -13,6 +13,7 @@ import app.vitune.android.preferences.DataPreferences
 import app.vitune.android.query
 import app.vitune.android.ui.screens.album.AlbumScreen
 import app.vitune.android.ui.screens.artist.ArtistScreen
+import app.vitune.android.ui.screens.artist.ArtistSongsScreen
 import app.vitune.android.ui.screens.home.TopMixScreen
 import app.vitune.android.ui.screens.pipedplaylist.PipedPlaylistScreen
 import app.vitune.android.ui.screens.playlist.PlaylistScreen
@@ -51,6 +52,8 @@ val searchRoute = Route1<String>("searchRoute")
 val settingsRoute = Route0("settingsRoute")
 /** Spewtify：「你的熱門合輯」清單頁（參數＝合輯 id，例如 tag:cpop、artist:UC…） */
 val topMixRoute = Route1<String>("topMixRoute")
+/** Spewtify：歌手的所有歌曲（參數＝歌手 browseId）；播放畫面點歌手名稱進來 */
+val artistSongsRoute = Route1<String>("artistSongsRoute")
 
 @Composable
 fun RouteHandlerScope.GlobalRoutes() {
@@ -67,6 +70,10 @@ fun RouteHandlerScope.GlobalRoutes() {
 
     topMixRoute { mixId ->
         TopMixScreen(mixId = mixId)
+    }
+
+    artistSongsRoute { browseId ->
+        ArtistSongsScreen(browseId = browseId)
     }
 
     logsRoute {
