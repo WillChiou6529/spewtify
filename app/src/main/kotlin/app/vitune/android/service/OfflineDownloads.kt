@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.TreeSet
+import java.util.concurrent.Executors
 
 private const val TAG = "OfflineDownloads"
 
@@ -50,18 +51,25 @@ object PinnedDownloads {
 
     fun unpin(songIds: Collection<String>) = update { it - songIds.toSet() }
 
+    /** 寫檔在背景單一執行緒做（按整張歌單下載時不要在畫面執行緒寫幾百次檔） */
+    private val writer = Executors.newSingleThreadExecutor()
+
     private fun update(change: (Set<String>) -> Set<String>) = synchronized(lock) {
         val next = change(ids.value)
         if (next == ids.value) return@synchronized
         ids.value = next
         val f = file ?: return@synchronized
-        val out = runCatching { f.startWrite() }.getOrNull() ?: return@synchronized
-        try {
-            out.write(next.joinToString("\n").encodeToByteArray())
-            f.finishWrite(out)
-        } catch (e: Exception) {
-            f.failWrite(out)
-            Log.w(TAG, "存檔失敗", e)
+        writer.execute {
+            // 連續好幾次變動時只寫最後一次的內容
+            if (ids.value !== next) return@execute
+            val out = runCatching { f.startWrite() }.getOrNull() ?: return@execute
+            try {
+                out.write(next.joinToString("\n").encodeToByteArray())
+                f.finishWrite(out)
+            } catch (e: Exception) {
+                f.failWrite(out)
+                Log.w(TAG, "存檔失敗", e)
+            }
         }
     }
 }
@@ -82,17 +90,34 @@ class PinnedLruCacheEvictor(private val maxBytes: Long) : CacheEvictor {
 
     override fun onCacheInitialized() = Unit
 
+    /** 一般快取（沒下載的歌）目前占多少；增量維護，下載清單變了才整個重算（不要每加一段就全部加總） */
+    private var unpinnedBytes = 0L
+    private var countedWith: Set<String>? = null
+
+    /** 下載清單變了就重算；有重算回 true */
+    private fun recountIfPinsChanged(): Boolean {
+        val pins = PinnedDownloads.state.value
+        if (pins === countedWith) return false
+        countedWith = pins
+        unpinnedBytes = spans.sumOf { if (PinnedDownloads.isPinned(it.key)) 0L else it.length }
+        return true
+    }
+
     override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+        // 下載的歌不算進上限，不用為它清掉一般快取
+        if (PinnedDownloads.isPinned(key)) return
         if (length != C.LENGTH_UNSET.toLong()) evict(cache, length)
     }
 
     override fun onSpanAdded(cache: Cache, span: CacheSpan) {
         spans.add(span)
+        if (!recountIfPinsChanged() && !PinnedDownloads.isPinned(span.key)) unpinnedBytes += span.length
         evict(cache, 0)
     }
 
     override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
         spans.remove(span)
+        if (!recountIfPinsChanged() && !PinnedDownloads.isPinned(span.key)) unpinnedBytes -= span.length
     }
 
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
@@ -101,7 +126,8 @@ class PinnedLruCacheEvictor(private val maxBytes: Long) : CacheEvictor {
     }
 
     private fun evict(cache: Cache, required: Long) {
-        var unpinned = spans.sumOf { if (PinnedDownloads.isPinned(it.key)) 0L else it.length }
+        recountIfPinsChanged()
+        var unpinned = unpinnedBytes
         if (unpinned + required <= maxBytes) return
         val victims = ArrayList<CacheSpan>()
         for (span in spans) {
@@ -114,17 +140,30 @@ class PinnedLruCacheEvictor(private val maxBytes: Long) : CacheEvictor {
     }
 }
 
-/** 整首都在快取裡（下載好或之前完整聽過），沒網路也能播 */
+/**
+ * 整首都在快取裡（下載好或之前完整聽過），沒網路也能播。
+ * 快取本身不一定記得長度（一般播放是分段抓的），所以也接受資料庫記的長度（Format.contentLength）。
+ */
 @OptIn(UnstableApi::class)
-fun Cache.isFullyCached(songId: String): Boolean {
-    val length = ContentMetadata.getContentLength(getContentMetadata(songId))
-    return length > 0 && isCached(songId, 0, length)
+fun Cache.isFullyCached(songId: String, knownLength: Long? = null): Boolean {
+    val length = ContentMetadata.getContentLength(getContentMetadata(songId)).takeIf { it > 0 }
+        ?: knownLength?.takeIf { it > 0 }
+        ?: return false
+    return isCached(songId, 0, length)
 }
 
-/** 現在有沒有能上網的網路 */
+/**
+ * 現在有沒有能上網的網路。只看「有網路、可上網」，不要求系統驗證過（某些公司／學校 Wi-Fi、VPN
+ * 會擋 Google 的連線檢查，驗證永遠不過，但其實能用）。
+ */
 fun Context.isOnline(): Boolean {
     val cm = getSystemService<ConnectivityManager>() ?: return true
     val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+/** 現在是不是不計費網路（Wi-Fi）；自動預載只在 Wi-Fi 做 */
+fun Context.isUnmeteredNetwork(): Boolean {
+    val cm = getSystemService<ConnectivityManager>() ?: return false
+    return runCatching { !cm.isActiveNetworkMetered }.getOrDefault(false)
 }

@@ -1,5 +1,15 @@
 package app.vitune.android.utils
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.vitune.android.ui.components.themed.ConfirmationDialog
+import app.vitune.android.service.isFullyCached
 import app.vitune.android.service.PinnedDownloads
 import androidx.compose.ui.graphics.Color
 import androidx.annotation.OptIn
@@ -43,48 +53,77 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
+@OptIn(UnstableApi::class)
 @Composable
 fun PlaylistDownloadIcon(
     songs: ImmutableList<MediaItem>,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val binder = LocalPlayerServiceBinder.current
     val (colorPalette) = LocalAppearance.current
 
     val isDownloading by downloadState.collectAsState()
     val pinned by PinnedDownloads.state.collectAsState()
+    val ids = remember(songs) { songs.map { it.mediaId }.filterNot { it.startsWith(LOCAL_KEY_PREFIX) } }
+    // 全是手機裡的歌：本來就能離線播，不用下載鈕
+    if (ids.isEmpty()) return
 
-    AnimatedContent(
-        targetState = isDownloading,
-        label = "",
-        transitionSpec = { fadeIn() togetherWith fadeOut() }
-    ) { currentIsDownloading ->
-        // Spewtify：像 Spotify——全部下載好是綠色 ✓（再按一次取消下載，歌會變回一般快取、空間不夠時可被清），否則是 ↓
-        val ids = songs.map { it.mediaId }
-        val allDownloaded = ids.isNotEmpty() && ids.all { it in pinned || it.startsWith(LOCAL_KEY_PREFIX) } &&
-            ids.fastAll { isCached(mediaId = it, key = isDownloading) }
-        when {
-            currentIsDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
-
-            allDownloaded -> HeaderIconButton(
-                icon = R.drawable.check_circle,
-                color = Color(0xFF1ED760),
-                onClick = { PinnedDownloads.unpin(ids) },
-                modifier = modifier
-            )
-
-            else -> HeaderIconButton(
-                icon = R.drawable.download,
-                color = colorPalette.text,
-                onClick = {
-                    songs.forEach {
-                        PrecacheService.scheduleCache(context.applicationContext, it)
-                    }
-                },
-                modifier = modifier
-            )
+    // 全部下載好＝都按過下載＋整首都在快取裡（背景一次算，不要每首一個資料庫監聽）
+    val allDownloaded by produceState(initialValue = false, ids, pinned, isDownloading, binder) {
+        value = ids.all { it in pinned } && withContext(Dispatchers.IO) {
+            val cache = binder?.cache ?: return@withContext false
+            ids.all { id -> runCatching { cache.isFullyCached(id, Database.contentLengthNow(id)) }.getOrDefault(false) }
         }
     }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    val description = stringResource(if (allDownloaded) R.string.downloaded_tap_to_remove else R.string.download_songs)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .semantics { contentDescription = description }
+    ) {
+        AnimatedContent(
+            targetState = isDownloading to allDownloaded,
+            label = "",
+            transitionSpec = { fadeIn() togetherWith fadeOut() }
+        ) { (downloading, downloaded) ->
+            // Spewtify：像 Spotify——全部下載好是綠色 ✓（再按一次會先確認再取消），否則是 ↓
+            when {
+                downloading -> CircularProgressIndicator(modifier = Modifier.size(22.dp))
+
+                downloaded -> HeaderIconButton(
+                    icon = R.drawable.check_circle,
+                    color = Color(0xFF1ED760),
+                    onClick = { confirmRemove = true }
+                )
+
+                else -> HeaderIconButton(
+                    icon = R.drawable.download,
+                    color = colorPalette.text,
+                    onClick = {
+                        // 先一次記下整批（只寫一次檔），再排下載
+                        PinnedDownloads.init(context.applicationContext)
+                        PinnedDownloads.pin(ids)
+                        songs.forEach {
+                            PrecacheService.scheduleCache(context.applicationContext, it, pin = false)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    if (confirmRemove) ConfirmationDialog(
+        text = stringResource(R.string.confirm_remove_download, ids.size),
+        onDismiss = { confirmRemove = false },
+        onConfirm = {
+            PinnedDownloads.unpin(ids)
+            context.toast(context.getString(R.string.download_removed))
+        }
+    )
 }
 
 @OptIn(UnstableApi::class)

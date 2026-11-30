@@ -30,6 +30,9 @@ data class CatalogSong(
 /** 發行資訊：year＝專輯／單曲年份；albumOrder＝在歌手作品清單的位置（越小越新）；track＝專輯內第幾首 */
 data class Release(val year: Int?, val albumOrder: Int, val track: Int, val albumName: String?)
 
+/** 發行資訊對照表（map）＋只在專輯、不在「歌曲」清單裡的歌（extra） */
+data class ReleaseData(val map: Map<String, Release>, val extra: List<Innertube.SongItem>)
+
 data class ArtistSongs(
     val name: String?,
     val songs: List<CatalogSong>,
@@ -50,7 +53,7 @@ object ArtistCatalog {
     private const val PARALLEL = 4
 
     private val songsCache = ConcurrentHashMap<String, ArtistSongs>()
-    private val releaseCache = ConcurrentHashMap<String, Map<String, Release>>()
+    private val releaseCache = ConcurrentHashMap<String, ReleaseData>()
 
     fun cachedSongs(browseId: String) = songsCache[browseId]
     fun cachedReleases(browseId: String) = releaseCache[browseId]
@@ -62,12 +65,14 @@ object ArtistCatalog {
             ?.getOrNull() ?: return@withContext null
 
         val all = ArrayList<Innertube.SongItem>()
+        var complete = true
         val endpoint = page.songsEndpoint?.takeIf { it.browseId != null }
         if (endpoint != null) {
             var result = Innertube.itemsPage(
                 body = BrowseBody(browseId = endpoint.browseId!!, params = endpoint.params),
                 fromListRenderer = Innertube.SongItem::from
             )?.getOrNull()
+            if (result == null) complete = false
             var pages = 0
             while (result != null && pages < MAX_SONG_PAGES) {
                 all += result.items.orEmpty()
@@ -77,6 +82,7 @@ object ArtistCatalog {
                     body = ContinuationBody(continuation = next),
                     fromListRenderer = Innertube.SongItem::from
                 )?.getOrNull()
+                if (result == null) complete = false
             }
         }
         if (all.isEmpty()) all += page.songs.orEmpty()
@@ -87,7 +93,8 @@ object ArtistCatalog {
             .mapIndexed { index, item -> CatalogSong(item, index) }
         Log.i(TAG, "${page.name}：${songs.size} 首")
         ArtistSongs(page.name, songs, page.radioEndpoint, page).also {
-            if (songs.isNotEmpty()) songsCache[browseId] = it
+            // 翻頁中途失敗的殘缺結果不快取，下次進來會重抓
+            if (songs.isNotEmpty() && complete) songsCache[browseId] = it
         }
     }
 
@@ -95,28 +102,39 @@ object ArtistCatalog {
      * 每首歌的發行資訊（key＝videoId，另外也用「正規化後的歌名」當 key，對不到 videoId 時用歌名對）。
      * 也會回傳只出現在專輯、不在「歌曲」清單裡的歌（extra）。
      */
-    suspend fun releases(browseId: String, artist: ArtistSongs): Pair<Map<String, Release>, List<Innertube.SongItem>> =
+    suspend fun releases(browseId: String, artist: ArtistSongs): ReleaseData =
         withContext(Dispatchers.IO) {
-            val albums = (albumList(artist.page.albumsEndpoint) ?: artist.page.albums.orEmpty()) +
-                (albumList(artist.page.singlesEndpoint) ?: artist.page.singles.orEmpty())
+            val albumsResult = albumList(artist.page.albumsEndpoint)
+            val singlesResult = albumList(artist.page.singlesEndpoint)
+            var complete = albumsResult.complete && singlesResult.complete
+            val albums = (albumsResult.items ?: artist.page.albums.orEmpty()) +
+                (singlesResult.items ?: artist.page.singles.orEmpty())
             val distinctAlbums = albums.distinctBy { it.key }.take(MAX_ALBUMS)
             val semaphore = Semaphore(PARALLEL)
 
-            val tracks = coroutineScope {
+            val albumResults = coroutineScope {
                 distinctAlbums.mapIndexed { order, album ->
                     async {
                         semaphore.withPermit {
-                            val albumPage = catching {
-                                Innertube.albumPage(BrowseBody(browseId = album.key))?.getOrNull()
-                            }.getOrNull()
-                            val year = yearOf(album.year) ?: yearOf(albumPage?.year)
-                            albumPage?.songsPage?.items.orEmpty().mapIndexed { track, song ->
-                                song to Release(year, order, track, album.info?.name ?: albumPage?.title)
+                            // 失敗就再試一次
+                            var fetched: Innertube.PlaylistOrAlbumPage? = null
+                            repeat(2) {
+                                if (fetched == null) fetched = catching {
+                                    Innertube.albumPage(BrowseBody(browseId = album.key))?.getOrNull()
+                                }.getOrNull()
                             }
+                            val page = fetched
+                            val year = yearOf(album.year) ?: yearOf(page?.year)
+                            val list = page?.songsPage?.items.orEmpty().mapIndexed { track, song ->
+                                song to Release(year, order, track, album.info?.name ?: page?.title)
+                            }
+                            (page != null) to list
                         }
                     }
-                }.awaitAll().flatten()
+                }.awaitAll()
             }
+            if (albumResults.any { !it.first }) complete = false
+            val tracks = albumResults.flatMap { it.second }
 
             val map = HashMap<String, Release>()
             tracks.forEach { (song, release) ->
@@ -127,30 +145,50 @@ object ArtistCatalog {
             }
             val known = artist.songs.mapTo(HashSet()) { it.item.key }
             val knownTitles = artist.songs.mapNotNullTo(HashSet()) { titleKey(it.item.info?.name) }
-            val extra = tracks.map { it.first }
-                .filter { song ->
+            val artistName = artist.name
+            val extra = tracks
+                .filter { (song, release) ->
                     song.info?.endpoint?.videoId != null && song.key !in known &&
-                        titleKey(song.info?.name)?.let { it !in knownTitles } != false
+                        titleKey(song.info?.name)?.let { it !in knownTitles } != false &&
+                        belongsToArtist(song, release, browseId, artistName)
                 }
+                .map { it.first }
                 .distinctBy { titleKey(it.info?.name) ?: it.key }
             Log.i(TAG, "${artist.name}：${distinctAlbums.size} 張專輯／單曲，對到 ${map.size} 筆，另外多 ${extra.size} 首")
-            if (map.isNotEmpty()) releaseCache[browseId] = map
-            map to extra
+            val data = ReleaseData(map, extra)
+            // 有專輯或翻頁失敗的殘缺結果不快取
+            if (map.isNotEmpty() && complete) releaseCache[browseId] = data
+            data
         }
+
+    /** 合輯／合唱專輯裡別的歌手的歌不收：作者要有這位歌手（browseId 或名字相符）；沒作者資料就排除「群星」類專輯 */
+    private fun belongsToArtist(song: Innertube.SongItem, release: Release, browseId: String, name: String?): Boolean {
+        val authors = song.authors.orEmpty()
+        if (authors.isNotEmpty()) return authors.any {
+            it.endpoint?.browseId == browseId || (name != null && it.name.equals(name, ignoreCase = true))
+        }
+        val album = release.albumName.orEmpty()
+        return !album.contains("Various Artists", ignoreCase = true) && !album.contains("群星")
+    }
 
     /** 依歌找發行資訊：先用 videoId，對不到再用歌名 */
     fun releaseOf(map: Map<String, Release>, item: Innertube.SongItem): Release? =
         item.info?.endpoint?.videoId?.let { map[it] } ?: titleKey(item.info?.name)?.let { map[it] }
 
-    private suspend fun albumList(endpoint: NavigationEndpoint.Endpoint.Browse?): List<Innertube.AlbumItem>? {
-        val browseId = endpoint?.browseId ?: return null
+    /** items＝抓到的專輯（可能為空）；complete＝false 表示翻頁途中失敗，結果殘缺 */
+    private class AlbumListResult(val items: List<Innertube.AlbumItem>?, val complete: Boolean)
+
+    private suspend fun albumList(endpoint: NavigationEndpoint.Endpoint.Browse?): AlbumListResult {
+        val browseId = endpoint?.browseId ?: return AlbumListResult(null, true)
         val out = ArrayList<Innertube.AlbumItem>()
+        var complete = true
         var result = catching {
             Innertube.itemsPage(
                 body = BrowseBody(browseId = browseId, params = endpoint.params),
                 fromTwoRowRenderer = Innertube.AlbumItem::from
             )?.getOrNull()
         }.getOrNull()
+        if (result == null) complete = false
         var pages = 0
         while (result != null && pages < MAX_ALBUM_PAGES) {
             out += result.items.orEmpty()
@@ -162,8 +200,9 @@ object ArtistCatalog {
                     fromTwoRowRenderer = Innertube.AlbumItem::from
                 )?.getOrNull()
             }.getOrNull()
+            if (result == null) complete = false
         }
-        return out.takeIf { it.isNotEmpty() }
+        return AlbumListResult(out.takeIf { it.isNotEmpty() }, complete)
     }
 
     private fun earlier(a: Release, b: Release): Release = when {
@@ -174,11 +213,15 @@ object ArtistCatalog {
     }
 
     private fun yearOf(text: String?): Int? =
-        text?.let { Regex("(19|20)\\d{2}").find(it)?.value?.toIntOrNull() }
+        text?.let { YEAR_REGEX.find(it)?.value?.toIntOrNull() }
 
     private fun titleKey(title: String?): String? = title
         ?.lowercase()
-        ?.replace(Regex("[（(\\[【].*?[)）\\]】]"), "")
-        ?.replace(Regex("[^\\p{L}\\p{N}]"), "")
+        ?.replace(BRACKET_REGEX, "")
+        ?.replace(NON_WORD_REGEX, "")
         ?.takeIf { it.isNotEmpty() }
 }
+
+private val YEAR_REGEX = Regex("(19|20)\\d{2}")
+private val BRACKET_REGEX = Regex("[（(\\[【].*?[)）\\]】]")
+private val NON_WORD_REGEX = Regex("[^\\p{L}\\p{N}]")

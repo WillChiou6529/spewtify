@@ -14,18 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +55,7 @@ import app.vitune.android.utils.forcePlayAtIndex
 import app.vitune.android.utils.secondary
 import app.vitune.android.utils.semiBold
 import app.vitune.android.utils.thumbnail
+import app.vitune.android.utils.toast
 import app.vitune.compose.routing.RouteHandler
 import app.vitune.core.ui.Dimensions
 import app.vitune.core.ui.LocalAppearance
@@ -95,17 +99,43 @@ private fun TopMixContent(mixId: String) {
     val binder = LocalPlayerServiceBinder.current
     val menuState = LocalMenuState.current
     val insets = LocalPlayerAwareWindowInsets.current
-    val mix = remember(mixId) { TopMixes.find(mixId) }
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
 
-    var reloadKey by rememberSaveable { mutableIntStateOf(0) }
-    val content by produceState(initialValue = TopMixes.cachedContent(mixId), mixId, reloadKey) {
-        if (reloadKey == 0 && value != null) return@produceState
-        value = null
-        value = catching { TopMixes.content(mixId, refresh = reloadKey > 0) }.getOrNull()
-            ?: TopMixes.MixContent(emptyList(), 0, 0)
+    // App 被系統關掉後還原到這頁時 lastList 是空的：找不到就重新產生清單再找
+    val mix by produceState(initialValue = TopMixes.find(mixId), mixId) {
+        if (value == null) value = catching { TopMixes.list().firstOrNull { it.id == mixId } }.getOrNull()
     }
+
+    // 不用 rememberSaveable：旋轉／深淺色切換後不會整份重抓（有記憶體快取就直接用）
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var content by remember(mixId) { mutableStateOf(TopMixes.cachedContent(mixId)) }
+    var loading by remember(mixId) { mutableStateOf(content == null) }
+    var failed by remember(mixId) { mutableStateOf(false) }
+
+    LaunchedEffect(mixId, reloadKey) {
+        if (reloadKey == 0 && content != null) return@LaunchedEffect
+        val refresh = reloadKey > 0
+        val old = content
+        loading = true
+        val result = catching { TopMixes.content(mixId, refresh = refresh) }.getOrNull()
+        if (result != null && result.songs.isNotEmpty()) {
+            content = result
+            failed = false
+            if (refresh) listState.animateScrollToItem(0)
+        } else if (old != null) {
+            // 換一批失敗：保留原本的清單
+            context.toast(R.string.top_mix_refresh_failed)
+        } else {
+            content = result
+            failed = result == null
+        }
+        loading = false
+    }
+
     val songs = content?.songs.orEmpty()
     val mediaItems = remember(songs) { songs.map { it.toSong().asMediaItem } }
+    val downloadItems = remember(mediaItems) { mediaItems.toImmutableList() }
 
     fun play(index: Int, shuffle: Boolean = false) {
         if (mediaItems.isEmpty()) return
@@ -117,6 +147,7 @@ private fun TopMixContent(mixId: String) {
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = insets.only(WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal).asPaddingValues(),
         modifier = Modifier
             .background(colorPalette.background0)
@@ -159,11 +190,22 @@ private fun TopMixContent(mixId: String) {
                     maxLines = 2
                 )
                 BasicText(
-                    text = content?.let {
+                    text = content?.takeIf { !loading }?.let {
                         stringResource(R.string.format_top_mix_count, it.songs.size, it.ownCount)
-                    } ?: stringResource(R.string.top_mix_generating),
+                    } ?: if (loading) stringResource(R.string.top_mix_generating) else "",
                     style = typography.xs.secondary,
                     modifier = Modifier.padding(top = 4.dp)
+                )
+                // 曲風／心情／年代合輯可以換一批（重新抽官方歌單、重新洗牌）；歌手合輯不行
+                if (mix?.let { it.kind != MixKind.ARTIST } == true && content != null) BasicText(
+                    text = stringResource(R.string.top_mix_refresh),
+                    style = typography.xs.semiBold.copy(color = colorPalette.text),
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .clip(18.dp.roundedShape)
+                        .background(colorPalette.background2)
+                        .clickable(enabled = !loading) { reloadKey++ }
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                 )
             }
         }
@@ -174,13 +216,13 @@ private fun TopMixContent(mixId: String) {
                 onShuffle = { play(0, shuffle = true) },
                 onPlay = { play(0) },
                 leadingContent = {
-                    if (mediaItems.isNotEmpty()) PlaylistDownloadIcon(songs = mediaItems.toImmutableList())
+                    if (mediaItems.isNotEmpty()) PlaylistDownloadIcon(songs = downloadItems)
                 }
             )
         }
 
         when {
-            content == null -> item(key = "loading") {
+            content == null && loading -> item(key = "loading") {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -192,13 +234,28 @@ private fun TopMixContent(mixId: String) {
             }
 
             mediaItems.isEmpty() -> item(key = "empty") {
-                BasicText(
-                    text = stringResource(R.string.vibe_empty),
-                    style = typography.s.secondary.center,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(all = 24.dp)
-                )
+                ) {
+                    BasicText(
+                        text = stringResource(if (failed) R.string.error_message else R.string.vibe_empty),
+                        style = typography.s.secondary.center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    BasicText(
+                        text = stringResource(R.string.retry),
+                        style = typography.xs.semiBold.copy(color = colorPalette.text),
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .clip(18.dp.roundedShape)
+                            .background(colorPalette.background2)
+                            .clickable(enabled = !loading) { reloadKey++ }
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
             }
 
             else -> itemsIndexed(items = mediaItems, key = { index, item -> "$index:${item.mediaId}" }) { index, item ->
@@ -220,24 +277,5 @@ private fun TopMixContent(mixId: String) {
             }
         }
 
-        // 曲風／心情／年代合輯可以換一批（重新抽官方歌單、重新洗牌）
-        if (content != null && mix?.kind != MixKind.ARTIST) item(key = "refresh") {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-            ) {
-                BasicText(
-                    text = stringResource(R.string.top_mix_refresh),
-                    style = typography.xs.semiBold.copy(color = colorPalette.text),
-                    modifier = Modifier
-                        .clip(18.dp.roundedShape)
-                        .background(colorPalette.background2)
-                        .clickable { reloadKey++ }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                )
-            }
-        }
     }
 }

@@ -470,7 +470,7 @@
     <string name="mv_status_metered">not playing on mobile data (Wi-Fi only is on)</string>
     <string name="offline_skipped">No connection — skipped to the next downloaded song</string>
     <string name="prefetch_upcoming">Pre-download upcoming songs</string>
-    <string name="prefetch_upcoming_description">While online, save the next 10 songs in the queue so playback continues when you lose signal</string>
+    <string name="prefetch_upcoming_description">On Wi-Fi, save the next 10 songs in the queue so playback continues when you lose signal (not on mobile data)</string>
     <string name="top_mixes">Your top mixes</string>
     <string name="format_top_mix">%1$s Mix</string>
     <string name="format_top_mix_subtitle">%1$d of your songs + picks</string>
@@ -487,4 +487,12 @@
     <string name="sort_newest_first">↓ Newest first</string>
     <string name="sort_oldest_first">↑ Oldest first</string>
     <string name="sort_release_loading">Looking up release years from albums and singles…</string>
+    <string name="offline_nothing_cached">No connection and no downloaded songs left in the queue</string>
+    <string name="too_many_playback_errors">Several songs in a row couldn\'t play, so playback was paused. Check your connection</string>
+    <string name="download_songs">Download</string>
+    <string name="downloaded_tap_to_remove">Downloaded. Tap to remove the download</string>
+    <string name="confirm_remove_download">Remove the download for these %1$d songs? They\'ll stay until space is needed, but may be cleared later</string>
+    <string name="download_removed">Download removed</string>
+    <string name="top_mix_refresh_failed">Couldn\'t refresh. Keeping your current list</string>
+    <string name="artist_no_songs">No songs found for this artist</string>
 </resources>

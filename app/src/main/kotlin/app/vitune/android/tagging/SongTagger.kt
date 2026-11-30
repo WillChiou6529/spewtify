@@ -1,5 +1,6 @@
 package app.vitune.android.tagging
 
+import kotlin.time.Duration.Companion.hours
 import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
@@ -48,6 +49,7 @@ object SongTagger {
     private const val BATCH = 50
     private const val MAX_PER_RUN = 500
     private const val ARTIST_MIN_HITS = 1
+    private const val SEARCHED_WEIGHT = 0.6f
     private const val ARTIST_MIN_SHARE = 0.2f
     private const val RADIO_MIN_VOTERS = 3
     private const val RADIO_MIN_VOTES = 3
@@ -69,8 +71,9 @@ object SongTagger {
         val index = YtTagIndex.load(context, forceRefresh = reset)
         if (reset) {
             // 新索引沒抓到：先不重置（舊分類照用），稍後重試；不要用舊索引或只靠 Last.fm 假裝重做完
-            if (index == null) {
-                Log.w(TAG, "重新分類要的新索引抓不到，稍後重試")
+            // 抓不到，或抓到的是不完整的（網路中途斷掉，builtAt 被往前設）：先不重置，稍後重試
+            if (index == null || System.currentTimeMillis() - index.builtAt > 1.hours.inWholeMilliseconds) {
+                Log.w(TAG, "重新分類要的新索引抓不到或不完整，稍後重試")
                 return@withContext null
             }
             Database.resetTagStates()
@@ -113,7 +116,11 @@ object SongTagger {
 
         if (index != null) {
             index.songs[song.id].orEmpty().forEach { id ->
-                Tag.fromId(id)?.let { found += Candidate(WeightedTag(it, 1f), SongTag.SOURCE_YT) }
+                Tag.fromId(id)?.let {
+                    // 搜尋來的社群歌單比官方歌單雜：權重打折
+                    val weight = if (it in YtTagIndex.SEARCHED_TAGS) SEARCHED_WEIGHT else 1f
+                    found += Candidate(WeightedTag(it, weight), SongTag.SOURCE_YT)
+                }
             }
             val artistCounts = Database.artistIdsOf(song.id).mapNotNull { index.artists[it] }
                 .ifEmpty {
@@ -190,7 +197,7 @@ object SongTagger {
         }
     }
 
-    /** 每首最多 2 個曲風＋2 個心情；同標籤多個來源時，來源跟著權重最高的那筆。 */
+    /** 每首最多 3 個曲風＋2 個心情＋1 個年代；同標籤多個來源時，來源跟著權重最高的那筆。 */
     internal fun pick(found: List<Candidate>): List<Candidate> {
         val sourceOf = found.groupBy { it.tag.tag }.mapValues { (_, list) -> list.maxBy { it.tag.weight }.source }
         return found.map { it.tag }.pickTop().map { Candidate(it, sourceOf.getValue(it.tag)) }

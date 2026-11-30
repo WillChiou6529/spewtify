@@ -3,6 +3,7 @@ package app.vitune.android.ui.screens.artist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,18 +18,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,12 +58,15 @@ import app.vitune.android.utils.center
 import app.vitune.android.utils.forcePlayAtIndex
 import app.vitune.android.utils.secondary
 import app.vitune.android.utils.semiBold
+import app.vitune.android.utils.thumbnail
 import app.vitune.compose.routing.RouteHandler
 import app.vitune.core.ui.Dimensions
 import app.vitune.core.ui.LocalAppearance
+import app.vitune.core.ui.utils.px
 import app.vitune.core.ui.utils.roundedShape
-import app.vitune.providers.innertube.Innertube
+import coil3.compose.AsyncImage
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.launch
 
 private enum class SongSort { POPULAR, RELEASE }
 
@@ -100,24 +110,32 @@ private fun ArtistSongsContent(browseId: String) {
     // descending＝熱門：最熱門在上；發行日期：最新在上
     var descending by rememberSaveable { mutableStateOf(true) }
 
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
     var loadFailed by remember { mutableStateOf(false) }
-    val artist by produceState(initialValue = ArtistCatalog.cachedSongs(browseId), browseId) {
-        if (value == null) value = ArtistCatalog.songs(browseId).also { if (it == null) loadFailed = true }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    val artist by produceState(initialValue = ArtistCatalog.cachedSongs(browseId), browseId, reloadKey) {
+        // 空結果（沒歌或抓失敗）不會被快取，按「重試」時重新抓
+        if (value == null || value?.songs.isNullOrEmpty()) {
+            loadFailed = false
+            value = ArtistCatalog.songs(browseId).also { if (it == null) loadFailed = true }
+        }
     }
     val loaded = artist
 
     // 發行年份：要打開每張專輯，比較慢；歌先顯示，年份之後補上
-    val releaseData by produceState<Pair<Map<String, Release>, List<Innertube.SongItem>>?>(
-        initialValue = ArtistCatalog.cachedReleases(browseId)?.let { it to emptyList() },
+    val releaseData by produceState<ReleaseData?>(
+        initialValue = ArtistCatalog.cachedReleases(browseId),
         loaded
     ) {
         val a = loaded ?: return@produceState
         if (value == null) value = ArtistCatalog.releases(browseId, a)
     }
-    val releases = releaseData?.first
+    val releases = releaseData?.map
 
     val rows = remember(loaded, releaseData, sort, descending) {
-        val base = loaded?.songs.orEmpty() + releaseData?.second.orEmpty().mapIndexed { i, item ->
+        val base = loaded?.songs.orEmpty() + releaseData?.extra.orEmpty().mapIndexed { i, item ->
             CatalogSong(item, Int.MAX_VALUE - 1000 + i)
         }
         val sorted = when (sort) {
@@ -126,13 +144,17 @@ private fun ArtistSongsContent(browseId: String) {
                 val map = releases.orEmpty()
                 val withRelease = base.map { it to ArtistCatalog.releaseOf(map, it.item) }
                 // 有年份的照年份排（同年再照作品清單順序、曲序）；沒年份的固定放最後
-                val known = withRelease.filter { it.second?.year != null }
-                    .sortedWith(
-                        compareByDescending<Pair<CatalogSong, Release?>> { it.second?.year }
-                            .thenBy { it.second?.albumOrder }
-                            .thenBy { it.second?.track }
-                    )
-                    .let { if (descending) it else it.reversed() }
+                // 最舊在上時只反轉年份與專輯順序，專輯內的曲序仍由第 1 首到最後
+                val comparator = if (descending) {
+                    compareByDescending<Pair<CatalogSong, Release?>> { it.second?.year }
+                        .thenBy { it.second?.albumOrder }
+                        .thenBy { it.second?.track }
+                } else {
+                    compareBy<Pair<CatalogSong, Release?>> { it.second?.year }
+                        .thenByDescending { it.second?.albumOrder }
+                        .thenBy { it.second?.track }
+                }
+                val known = withRelease.filter { it.second?.year != null }.sortedWith(comparator)
                 val unknown = withRelease.filter { it.second?.year == null }.sortedBy { it.first.popularity }
                 (known + unknown).map { it.first }
             }
@@ -146,20 +168,44 @@ private fun ArtistSongsContent(browseId: String) {
         binder?.stopRadio()
         if (shuffle) binder?.player?.forcePlayAtIndex(mediaItems.shuffled(), 0)
         else binder?.player?.forcePlayAtIndex(mediaItems, index)
+        // 清單播完接這位歌手的電台
+        loaded?.radio?.let { binder?.setupRadio(it) }
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = insets.only(WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal).asPaddingValues(),
         modifier = Modifier
             .background(colorPalette.background0)
             .fillMaxSize()
     ) {
+        // 歌手大頭照
+        val photoUrl = loaded?.page?.thumbnail?.url
+        if (photoUrl != null) item(key = "photo") {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                AsyncImage(
+                    model = photoUrl.thumbnail(160.dp.px),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(160.dp)
+                        .clip(CircleShape)
+                        .background(colorPalette.background2)
+                )
+            }
+        }
+
         item(key = "title") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp)
+                    .padding(top = if (photoUrl != null) 16.dp else 8.dp)
             ) {
                 BasicText(
                     text = loaded?.name?.let { stringResource(R.string.format_artist_all_songs, it) }
@@ -181,6 +227,7 @@ private fun ArtistSongsContent(browseId: String) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = 12.dp)
             ) {
@@ -196,8 +243,11 @@ private fun ArtistSongsContent(browseId: String) {
                             .padding(end = 8.dp)
                             .clip(18.dp.roundedShape)
                             .background(if (selected) Green else colorPalette.background2)
-                            .clickable { sort = value }
-                            .heightIn(min = 36.dp)
+                            .clickable {
+                                sort = value
+                                scope.launch { listState.scrollToItem(0) }
+                            }
+                            .heightIn(min = 40.dp)
                             .padding(horizontal = 16.dp, vertical = 9.dp)
                     )
                 }
@@ -212,8 +262,11 @@ private fun ArtistSongsContent(browseId: String) {
                     modifier = Modifier
                         .clip(18.dp.roundedShape)
                         .background(colorPalette.background2)
-                        .clickable { descending = !descending }
-                        .heightIn(min = 36.dp)
+                        .clickable {
+                            descending = !descending
+                            scope.launch { listState.scrollToItem(0) }
+                        }
+                        .heightIn(min = 40.dp)
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
@@ -248,13 +301,34 @@ private fun ArtistSongsContent(browseId: String) {
             }
 
             rows.isEmpty() -> item(key = "empty") {
-                BasicText(
-                    text = stringResource(R.string.error_message),
-                    style = typography.s.secondary.center,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(all = 24.dp)
-                )
+                ) {
+                    BasicText(
+                        text = stringResource(
+                            if (loaded == null) R.string.error_message else R.string.artist_no_songs
+                        ),
+                        style = typography.s.secondary.center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    BasicText(
+                        text = stringResource(R.string.retry),
+                        style = typography.xs.semiBold.copy(color = colorPalette.text),
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .clip(18.dp.roundedShape)
+                            .background(colorPalette.background2)
+                            .clickable {
+                                loadFailed = false
+                                reloadKey++
+                            }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
             }
 
             else -> itemsIndexed(items = rows, key = { _, row -> row.item.key }) { index, row ->

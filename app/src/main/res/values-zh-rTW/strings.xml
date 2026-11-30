@@ -468,7 +468,7 @@
     <string name="mv_status_metered">用行動網路所以沒播（開了「只在 Wi-Fi」）</string>
     <string name="offline_skipped">沒有網路，已跳到下一首已下載的歌</string>
     <string name="prefetch_upcoming">自動預先下載接下來的歌</string>
-    <string name="prefetch_upcoming_description">有網路時先存好待播清單接下來 10 首，騎車進山區沒訊號也能接著播</string>
+    <string name="prefetch_upcoming_description">在 Wi-Fi 時先存好待播清單接下來 10 首，騎車進山區沒訊號也能接著播（行動網路不會預載）</string>
     <string name="top_mixes">你的熱門合輯</string>
     <string name="format_top_mix">%1$s合輯</string>
     <string name="format_top_mix_subtitle">收藏 %1$d 首＋推薦</string>
@@ -485,4 +485,12 @@
     <string name="sort_newest_first">↓ 最新在上</string>
     <string name="sort_oldest_first">↑ 最舊在上</string>
     <string name="sort_release_loading">正在從專輯和單曲查發行年份…</string>
+    <string name="offline_nothing_cached">沒有網路，待播清單後面也沒有已下載的歌</string>
+    <string name="too_many_playback_errors">連續好幾首都播不了，已先暫停，請確認網路</string>
+    <string name="download_songs">下載</string>
+    <string name="downloaded_tap_to_remove">已下載，點一下可以取消下載</string>
+    <string name="confirm_remove_download">取消這 %1$d 首的下載？歌會先留著，但手機空間不夠時可能會被清掉</string>
+    <string name="download_removed">已取消下載</string>
+    <string name="top_mix_refresh_failed">換一批失敗，已保留原本的清單</string>
+    <string name="artist_no_songs">找不到這位歌手的歌曲</string>
 </resources>

@@ -58,7 +58,7 @@ data class YtTagIndex(
         private const val FILE = "yt_tag_index.json"
         private const val PLAYLISTS_PER_CATEGORY = 6
         /** 台灣地區沒有官方分類、要靠搜尋歌單建索引的分類 */
-        private val SEARCHED_TAGS = listOf(Tag.TAIWANESE, Tag.CLASSIC, Tag.SOFT_POP, Tag.D2010, Tag.D2020)
+        internal val SEARCHED_TAGS = setOf(Tag.TAIWANESE, Tag.CLASSIC, Tag.SOFT_POP, Tag.D2010, Tag.D2020)
         private const val PARALLEL_REQUESTS = 4
         private val TTL = 7.days
         private val json = Json { ignoreUnknownKeys = true }
@@ -169,10 +169,14 @@ data class YtTagIndex(
             // Spewtify v3：年代（官方「年代」分類的區塊；只記歌、不記歌手——同一位歌手會跨很多年代）
             // ＋台灣地區沒有官方分類的新分類（台語、經典、軟式流行、2010/2020 年代：搜尋歌單）
             val extra: List<Pair<Tag, List<String>>> = buildList {
-                catching { TagSources.decadePlaylistIds(yt) }.getOrDefault(emptyMap())
-                    .forEach { (tag, ids) -> add(tag to ids.take(PLAYLISTS_PER_CATEGORY)) }
+                val decades = catching { TagSources.decadePlaylistIds(yt) }.getOrDefault(emptyMap())
+                requests.incrementAndGet()
+                if (decades.isEmpty()) failures.incrementAndGet()
+                decades.forEach { (tag, ids) -> add(tag to ids.take(PLAYLISTS_PER_CATEGORY)) }
                 SEARCHED_TAGS.forEach { tag ->
                     val ids = catching { TagSources.searchPlaylistIds(tag, yt) }.getOrDefault(emptyList())
+                    requests.incrementAndGet()
+                    if (ids.isEmpty()) failures.incrementAndGet()
                     add(tag to ids.take(PLAYLISTS_PER_CATEGORY))
                 }
             }
@@ -192,7 +196,9 @@ data class YtTagIndex(
                             items.forEach { song ->
                                 val videoId = song.info?.endpoint?.videoId ?: return@forEach
                                 songs.getOrPut(videoId) { mutableSetOf() } += tag.id
-                                if (tag.kind != TagKind.DECADE) song.authors.orEmpty().forEach { author ->
+                                // 年代、搜尋來的社群歌單只記「這首歌」，不記歌手：
+                                // 華語歌手只有一首被收進「台語金曲」歌單，不代表他的歌都是台語
+                                if (tag.kind != TagKind.DECADE && tag !in SEARCHED_TAGS) song.authors.orEmpty().forEach { author ->
                                     author.endpoint?.browseId?.let { artists.bump(it, tag.id) }
                                     author.name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
                                         ?.let { artistNames.bump(it, tag.id) }

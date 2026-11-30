@@ -37,6 +37,9 @@ object GenreCovers {
     /** 分類 key → 封面網址（"" = 這個分類找不到封面） */
     private val memory = ConcurrentHashMap<String, String>()
     private var diskLoaded = false
+    /** 網路失敗的時間：10 分鐘內不重打 */
+    private val failedAt = ConcurrentHashMap<String, Long>()
+    private const val RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000L
     /** 這批封面第一次存檔的時間；過了 7 天整批重抓（分類內容會變） */
     private var savedAt = 0L
 
@@ -57,7 +60,12 @@ object GenreCovers {
     suspend fun cached(context: Context, key: String, fetch: suspend () -> String?): String? = withContext(Dispatchers.IO) {
         loadDisk(context)
         memory[key]?.let { return@withContext it.ifEmpty { null } }
-        val url = semaphore.withPermit { fetch() } ?: return@withContext null
+        failedAt[key]?.let { if (System.currentTimeMillis() - it < RETRY_AFTER_FAILURE_MS) return@withContext null }
+        val url = semaphore.withPermit { fetch() } ?: run {
+            failedAt[key] = System.currentTimeMillis()
+            return@withContext null
+        }
+        failedAt.remove(key)
         memory[key] = url
         saveDisk(context)
         url.ifEmpty { null }

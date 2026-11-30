@@ -195,6 +195,7 @@ class PrecacheService : DownloadService(
                     // Spewtify：舊版的「自動預載」是排進這裡的（沒有按「下載」的歌），新版改在播放服務裡安靜地存；
                     // 佇列裡還沒下載完的那些直接拿掉，不然關掉設定後還是會一直跑讀取條和通知
                     override fun onInitialized(downloadManager: DownloadManager) {
+                        migrateCompletedDownloads(downloadManager)
                         downloadManager.currentDownloads
                             .filter { it.isLeftoverPrefetch() }
                             .forEach { downloadManager.removeDownload(it.request.id) }
@@ -217,6 +218,23 @@ class PrecacheService : DownloadService(
                 }
             )
         }
+    }
+
+    /**
+     * 只做一次：舊版已經下載完成的歌，記成「下載」（不會被自動清、歌單顯示綠色勾勾），
+     * 不然更新後它們會變回一般快取。
+     */
+    private fun migrateCompletedDownloads(downloadManager: DownloadManager) {
+        val prefs = getSharedPreferences("spewtify_offline", MODE_PRIVATE)
+        if (prefs.getBoolean("migrated_completed_v1", false)) return
+        val ids = ArrayList<String>()
+        runCatching {
+            downloadManager.downloadIndex.getDownloads(Download.STATE_COMPLETED).use { cursor ->
+                while (cursor.moveToNext()) ids += cursor.download.request.id
+            }
+        }.onFailure { it.printStackTrace() }
+        PinnedDownloads.pin(ids)
+        prefs.edit().putBoolean("migrated_completed_v1", true).apply()
     }
 
     /** 沒按「下載」、還沒下載完的（舊版自動預載留下的）；下載完的留著當一般快取，不刪 */

@@ -67,7 +67,7 @@ object TagSources {
             async {
                 catching {
                     Innertube.searchPage(
-                        body = SearchBody(query = query, params = Innertube.SearchFilter.CommunityPlaylist.value),
+                        body = SearchBody(context = context, query = query, params = Innertube.SearchFilter.CommunityPlaylist.value),
                         fromMusicShelfRendererContent = Innertube.PlaylistItem.Companion::from
                     )?.getOrNull()?.items.orEmpty()
                         .mapNotNull { it.info?.endpoint?.browseId }
@@ -121,7 +121,8 @@ object TagSources {
     /** 合輯封面用：這個分類第一個歌單的第一首歌的封面（沒歌就歌單封面）；網路失敗回 null */
     suspend fun coverUrl(tag: Tag): String? {
         val context = YtTagIndex.ytContext()
-        val id = playlistIds(tag, context).firstOrNull() ?: return ""
+        // 找不到歌單多半是網路問題（官方／搜尋都失敗）：回 null＝下次再試，不要記成「沒有封面」
+        val id = playlistIds(tag, context).firstOrNull() ?: return null
         val page = Innertube.playlistPage(BrowseBody(context = context, browseId = id))?.getOrNull() ?: return null
         return page.songsPage?.items?.firstOrNull()?.thumbnail?.url ?: page.thumbnail?.url.orEmpty()
     }

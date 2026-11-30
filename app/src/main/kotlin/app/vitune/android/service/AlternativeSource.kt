@@ -25,11 +25,19 @@ internal object AlternativeSource {
             fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
         )?.getOrNull()?.items.orEmpty()
 
-        songs.firstNotNullOfOrNull { song ->
+        // 歌手要對得上、歌名要一樣（去掉括號後完全相同），不接受翻唱／現場／混音版——寧可跳下一首也不要放錯歌
+        val wantArtist = artist?.split(",", "&", "、", " x ", " X ", " feat", " ft.")?.firstOrNull()
+            ?.let(::normalize).orEmpty()
+        val songMatch = songs.firstNotNullOfOrNull { song ->
             val id = song.info?.endpoint?.videoId ?: return@firstNotNullOfOrNull null
-            val got = normalize(song.info?.name.orEmpty())
-            id.takeIf { it != mediaId && got.isNotEmpty() && (want in got || got in want) }
-        }?.let {
+            val rawName = song.info?.name.orEmpty()
+            val got = normalize(rawName)
+            val authors = normalize(song.authors.orEmpty().joinToString(" ") { it.name.orEmpty() })
+            val artistOk = wantArtist.isEmpty() || wantArtist in authors
+            val variant = VARIANT.containsMatchIn(rawName) && !VARIANT.containsMatchIn(name)
+            id.takeIf { it != mediaId && got == want && artistOk && !variant }
+        }
+        songMatch?.let {
             Log.i(TAG, "$name：改用其他歌曲版本 $it")
             return it
         }
@@ -39,6 +47,8 @@ internal object AlternativeSource {
             ?.takeIf { it != mediaId }
             ?.also { Log.i(TAG, "$name：改用官方 MV 的聲音 $it") }
     }
+
+    private val VARIANT = Regex("(?i)cover|翻唱|live|現場|remix|混音|karaoke|伴奏|inst")
 
     private fun normalize(s: String) = s.lowercase()
         .replace(Regex("[（(\\[【].*?[)）\\]】]"), "")

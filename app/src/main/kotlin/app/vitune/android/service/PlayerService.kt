@@ -1,5 +1,8 @@
 package app.vitune.android.service
 
+import android.net.ConnectivityManager
+import android.net.Network
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.CacheDataSource
@@ -303,6 +306,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         )
 
         cache = createCache(this)
+        // Spewtify：網路回來／換到 Wi-Fi 時接著預載
+        runCatching { getSystemService<ConnectivityManager>()?.registerDefaultNetworkCallback(prefetchNetworkCallback) }
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -452,6 +457,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
             loudnessEnhancer?.release()
             preferenceUpdaterJob?.cancel()
+            runCatching { getSystemService<ConnectivityManager>()?.unregisterNetworkCallback(prefetchNetworkCallback) }
 
             coroutineScope.cancel()
             glyphInterface.close()
@@ -538,10 +544,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     /**
-     * Spewtify：有網路時先把待播清單接下來 10 首抓進快取（不算「下載」，空間不夠時會被清），
-     * 騎車進山區短暫沒訊號也能接著播。
+     * Spewtify：在 Wi-Fi 時先把待播清單接下來 10 首存進快取（不算「下載」，空間不夠時會被清），
+     * 騎車進山區短暫沒訊號也能接著播。行動網路不預載（使用者選的）。
      */
     private var prefetchJob: Job? = null
+
+    /** 預載失敗過的歌（這次開 App 期間不再重試，避免每次換歌都重跑 yt-dlp） */
+    private val prefetchFailed = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     /** 預載用的資料來源：跟「下載」一樣寫進同一個快取，但不經過下載服務（沒有通知、沒有讀取條） */
     private val prefetchDataSourceFactory by lazy {
@@ -559,19 +568,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private fun prefetchUpcoming() {
         prefetchJob?.cancel()
         prefetchJob = null
-        if (!PlayerPreferences.prefetchUpcoming || !isOnline()) return
+        if (!PlayerPreferences.prefetchUpcoming || PlayerPreferences.pauseCache) return
+        if (!isOnline() || !isUnmeteredNetwork()) return
         val start = player.currentMediaItemIndex + 1
         val end = minOf(player.mediaItemCount, start + PREFETCH_COUNT)
         val ids = (start until end).mapNotNull { i ->
             runCatching { player.getMediaItemAt(i).mediaId }.getOrNull()
-        }.filter { id ->
-            !id.startsWith(LOCAL_KEY_PREFIX) && !runCatching { cache.isFullyCached(id) }.getOrDefault(false)
-        }
+        }.filter { !it.startsWith(LOCAL_KEY_PREFIX) && it !in prefetchFailed }
         if (ids.isEmpty()) return
-        // 一次存一首，在背景安靜進行；換歌、關掉設定、斷網就停
+        // 一次存一首，在背景安靜進行；換歌、關掉設定、離開 Wi-Fi 就停
         prefetchJob = coroutineScope.launch {
+            // 先讓剛切過去的這首歌順利開播（連按下一首時也不會一直開新的預載）
+            delay(PREFETCH_DELAY_MS)
             for (id in ids) {
-                if (!isActive || !PlayerPreferences.prefetchUpcoming || !isOnline()) break
+                if (!isActive || !PlayerPreferences.prefetchUpcoming || PlayerPreferences.pauseCache) break
+                if (!isOnline() || !isUnmeteredNetwork()) break
+                val known = runCatching { Database.contentLengthNow(id) }.getOrNull()
+                if (runCatching { cache.isFullyCached(id, known) }.getOrDefault(false)) continue
                 val writer = CacheWriter(
                     prefetchDataSourceFactory.createDataSource(),
                     DataSpec.Builder()
@@ -587,29 +600,56 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     writer.cancel()
                     throw e
                 } catch (e: Exception) {
+                    prefetchFailed += id
                     Log.w("Prefetch", "預載失敗：$id", e)
                 }
             }
         }
     }
 
+    /** 網路回來（或換到 Wi-Fi）時接著預載 */
+    private val prefetchNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            handler.postDelayed({ if (prefetchJob?.isActive != true) prefetchUpcoming() }, PREFETCH_DELAY_MS)
+        }
+    }
+
+    /** 連續播放失敗幾首了（成功開播就歸零）；超過上限就停下來，不要無限跳歌 */
+    private var consecutiveErrors = 0
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) consecutiveErrors = 0
+    }
+
     /**
-     * Spewtify：沒網路時，找下一首「整首都在快取裡」的歌（往後找，找不到再從頭找），跳過去接著播。
-     * 有找到回 true。
+     * Spewtify：沒網路時，往後找下一首「整首都在快取裡」的歌跳過去接著播
+     * （佇列循環開著才繞回開頭）。判斷要查資料庫，所以在背景算、主執行緒跳。
      */
-    private fun skipToNextOfflinePlayable(): Boolean {
+    private fun skipToNextOfflinePlayable() {
         val count = player.mediaItemCount
-        if (count == 0) return false
+        if (count == 0) return
         val current = player.currentMediaItemIndex
-        val order = ((current + 1) until count) + (0 until current)
-        val target = order.firstOrNull { i ->
-            val id = runCatching { player.getMediaItemAt(i).mediaId }.getOrNull() ?: return@firstOrNull false
-            id.startsWith(LOCAL_KEY_PREFIX) || runCatching { cache.isFullyCached(id) }.getOrDefault(false)
-        } ?: return false
-        player.seekTo(target, 0L)
-        player.prepare()
-        player.play()
-        return true
+        val order = ((current + 1) until count).toList() +
+            if (player.repeatMode == Player.REPEAT_MODE_ALL) (0 until current).toList() else emptyList()
+        val candidates = order.mapNotNull { i -> runCatching { i to player.getMediaItemAt(i).mediaId }.getOrNull() }
+        coroutineScope.launch {
+            val target = candidates.firstOrNull { (_, id) ->
+                id.startsWith(LOCAL_KEY_PREFIX) || runCatching {
+                    cache.isFullyCached(id, Database.contentLengthNow(id))
+                }.getOrDefault(false)
+            }?.first
+            withContext(Dispatchers.Main) {
+                if (target == null) {
+                    player.pause()
+                    toast(getString(R.string.offline_nothing_cached))
+                } else {
+                    player.seekTo(target, 0L)
+                    player.prepare()
+                    player.play()
+                    toast(getString(R.string.offline_skipped))
+                }
+            }
+        }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -624,12 +664,19 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return
         }
 
+        // Spewtify：連續好幾首都播不了（例如整串取不到、開了循環）就停下來，不要無限跳歌、一直跳通知
+        consecutiveErrors++
+        if (consecutiveErrors > MAX_CONSECUTIVE_ERRORS) {
+            consecutiveErrors = 0
+            player.pause()
+            toast(getString(R.string.too_many_playback_errors))
+            return
+        }
+
         // Spewtify：沒訊號時不要停：跳到下一首已下載／已在快取的歌
         if (!isOnline()) {
-            if (skipToNextOfflinePlayable()) {
-                toast(getString(R.string.offline_skipped))
-                return
-            }
+            skipToNextOfflinePlayable()
+            return
         }
 
         if (!PlayerPreferences.skipOnError || !player.hasNextMediaItem()) return
@@ -641,7 +688,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             this
                 .setSmallIcon(R.drawable.app_icon)
                 .setCategory(NotificationCompat.CATEGORY_ERROR)
-                .setOnlyAlertOnce(false)
+                .setOnlyAlertOnce(true)
                 .setContentIntent(activityPendingIntent<MainActivity>())
                 .setContentText(
                     prev.mediaMetadata.title?.let {
@@ -1439,6 +1486,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         fun createDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
         private const val PREFETCH_COUNT = 10
+        private const val PREFETCH_DELAY_MS = 3_000L
+        private const val MAX_CONSECUTIVE_ERRORS = 5
+        private const val ALTERNATIVE_TIMEOUT_MS = 6_000L
 
         fun createCache(
             context: Context,
@@ -1524,13 +1574,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     // Spewtify：這個版本取不到（地區限制、下架、年齡限制…）就找同一首歌的其他版本頂上，
                     // 還是不行才丟例外（「播放失敗自動跳下一首」會接手）
+                    // 沒網路時取不到是網路問題，不是這首歌壞掉：不要換成別的版本
                     val info = extract(mediaId) ?: runCatching {
+                        if (!context.isOnline()) return@runCatching null
                         runBlocking(Dispatchers.IO) {
-                            AlternativeSource.find(
-                                mediaId = mediaId,
-                                title = mediaItem?.mediaMetadata?.title?.toString(),
-                                artist = mediaItem?.mediaMetadata?.artist?.toString()
-                            )
+                            withTimeoutOrNull(ALTERNATIVE_TIMEOUT_MS) {
+                                AlternativeSource.find(
+                                    mediaId = mediaId,
+                                    title = mediaItem?.mediaMetadata?.title?.toString(),
+                                    artist = mediaItem?.mediaMetadata?.artist?.toString()
+                                )
+                            }
                         }
                     }.getOrNull()?.let(::extract) ?: throw UnplayableException()
                     val format = info.formats?.firstOrNull { it.formatId == info.formatId }

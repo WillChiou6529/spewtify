@@ -61,10 +61,11 @@ object LastFm {
             val track = topTags(apiKey, "track.gettoptags", artist, title)
             check(track.error == null || track.error == 6) { "Last.fm error ${track.error}" }   // 6 = 查無此歌
             val fromTrack = track.normalized(1f)
-            if (fromTrack.isNotEmpty()) return@runCatchingCancellable fromTrack.pickTop()
+            if (fromTrack.any { it.tag.kind != TagKind.DECADE }) return@runCatchingCancellable fromTrack.pickTop()
 
+            // 歌曲沒有曲風／心情標籤：退回歌手層，但年代不從歌手推估（同一位歌手會跨很多年代）
             val byArtist = topTags(apiKey, "artist.gettoptags", artist, null)
             check(byArtist.error == null || byArtist.error == 6) { "Last.fm error ${byArtist.error}" }
-            byArtist.normalized(0.8f).pickTop()
+            (fromTrack + byArtist.normalized(0.8f).filter { it.tag.kind != TagKind.DECADE }).pickTop()
         }
 }

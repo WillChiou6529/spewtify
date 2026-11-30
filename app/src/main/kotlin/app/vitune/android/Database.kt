@@ -889,6 +889,10 @@ interface DatabaseAccessor {
     @RewriteQueriesToDropUnusedColumns
     fun songsWithTag(tag: String, limit: Int): List<Song>
 
+    /** Spewtify 離線判斷：這首歌整首的長度（快取本身不一定記得） */
+    @Query("SELECT contentLength FROM Format WHERE songId = :songId")
+    fun contentLengthNow(songId: String): Long?
+
     /** Spewtify 熱門合輯：收藏最多的歌手（依收藏首數）。 */
     @Query(
         """

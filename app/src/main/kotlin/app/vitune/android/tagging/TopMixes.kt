@@ -100,15 +100,27 @@ object TopMixes {
 
     fun find(mixId: String): TopMix? = lastList.firstOrNull { it.id == mixId }
 
-    fun cachedContent(mixId: String): MixContent? = contents[mixId]
+    /** 產生時間：超過 30 分鐘就重新產生（收藏變了、離線時產生的只有收藏歌） */
+    private val contentTimes = ConcurrentHashMap<String, Long>()
+    private const val CONTENT_TTL_MS = 30 * 60 * 1000L
+
+    fun cachedContent(mixId: String): MixContent? {
+        val at = contentTimes[mixId] ?: return null
+        if (System.currentTimeMillis() - at > CONTENT_TTL_MS) return null
+        return contents[mixId]
+    }
 
     /** 合輯頁要顯示的歌；refresh＝重新產生（換一批） */
     suspend fun content(mixId: String, refresh: Boolean = false): MixContent? {
-        if (!refresh) contents[mixId]?.let { return it }
+        if (!refresh) cachedContent(mixId)?.let { return it }
         val mix = find(mixId) ?: list().firstOrNull { it.id == mixId } ?: return null
         val result = if (mix.kind == MixKind.ARTIST) artistContent(mix)
         else songs(mix).let { MixContent(it.songs, it.ownCount, it.freshCount) }
-        if (result.songs.isNotEmpty()) contents[mixId] = result
+        // 離線時產生的（一首新歌都沒有）不記住，上線後再點會重新抓
+        if (result.songs.isNotEmpty() && (result.freshCount > 0 || mix.kind == MixKind.ARTIST)) {
+            contents[mixId] = result
+            contentTimes[mixId] = System.currentTimeMillis()
+        }
         return result
     }
 
