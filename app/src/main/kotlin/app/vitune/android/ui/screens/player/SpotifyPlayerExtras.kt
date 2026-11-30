@@ -1,5 +1,11 @@
 package app.vitune.android.ui.screens.player
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import kotlin.math.roundToInt
+import app.vitune.android.preferences.PlayerPreferences
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -65,14 +71,16 @@ fun PlayerActionRow(
     onQueueClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val (colorPalette) = LocalAppearance.current
+    val (colorPalette, typography) = LocalAppearance.current
     val context = LocalContext.current
     val canShare = mediaItem != null && !mediaItem.mediaId.startsWith(LOCAL_KEY_PREFIX)
+    var showVolume by rememberSaveable { mutableStateOf(false) }
 
+    Column(modifier = modifier.fillMaxWidth()) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
     ) {
@@ -83,6 +91,14 @@ fun PlayerActionRow(
             modifier = Modifier.size(22.dp)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // Spewtify：App 內音量（點一下展開滑桿）
+            IconButton(
+                icon = R.drawable.volume_up,
+                color = if (showVolume) Color(0xFF1ED760) else colorPalette.text,
+                onClick = { showVolume = !showVolume },
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(28.dp))
             if (canShare) IconButton(
                 icon = R.drawable.share_social,
                 color = colorPalette.text,
@@ -97,6 +113,44 @@ fun PlayerActionRow(
                 modifier = Modifier.size(22.dp)
             )
         }
+    }
+
+    if (showVolume) {
+        // 滑桿位置存在設定裡；播放服務聽到變化就套用（實際音量＝位置平方，小聲那段比較好調）
+        var level by remember { mutableFloatStateOf(PlayerPreferences.appVolume) }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 8.dp)
+        ) {
+            BasicText(
+                text = stringResource(R.string.app_volume),
+                style = typography.xs.copy(color = colorPalette.textSecondary)
+            )
+            Slider(
+                value = level,
+                onValueChange = {
+                    level = it
+                    PlayerPreferences.appVolume = it
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color(0xFF1ED760),
+                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            )
+            BasicText(
+                text = "${(level * 100).roundToInt()}%",
+                style = typography.xs.copy(color = colorPalette.text),
+                modifier = Modifier.width(40.dp)
+            )
+        }
+    }
     }
 }
 

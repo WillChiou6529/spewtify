@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.settings
 
+import app.vitune.android.ui.screens.player.MvDiagnostics
+import app.vitune.android.ui.screens.player.MvStatusKind
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +51,26 @@ fun PlayerSettings() = with(PlayerPreferences) {
                 isChecked = mvBackgroundWifiOnly,
                 onCheckedChange = { mvBackgroundWifiOnly = it }
             )
+            // Spewtify：最近一首 MV 的狀態（找不到 MV 時看這裡就知道卡在哪一關）
+            if (mvBackground) MvDiagnostics.last?.let { status ->
+                SettingsDescription(
+                    text = stringResource(
+                        R.string.format_mv_status,
+                        status.title,
+                        stringResource(
+                            when (status.kind) {
+                                MvStatusKind.SEARCHING -> R.string.mv_status_searching
+                                MvStatusKind.PLAYING -> R.string.mv_status_playing
+                                MvStatusKind.NO_MV -> R.string.mv_status_no_mv
+                                MvStatusKind.SEARCH_FAILED -> R.string.mv_status_search_failed
+                                MvStatusKind.URL_FAILED -> R.string.mv_status_url_failed
+                                MvStatusKind.PLAY_FAILED -> R.string.mv_status_play_failed
+                                MvStatusKind.SKIPPED_METERED -> R.string.mv_status_metered
+                            }
+                        )
+                    )
+                )
+            }
             SwitchSettingsEntry(
                 title = stringResource(R.string.persistent_queue),
                 text = stringResource(R.string.persistent_queue_description),

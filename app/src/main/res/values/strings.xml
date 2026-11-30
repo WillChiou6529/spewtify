@@ -459,4 +459,13 @@
     <string name="vibe_from_liked">From your liked songs</string>
     <string name="vibe_official_playlists">Playlists for this mood</string>
     <string name="vibe_nothing">Nothing found for this one yet</string>
+    <string name="app_volume">Volume</string>
+    <string name="format_mv_status">Last MV: %1$s — %2$s</string>
+    <string name="mv_status_searching">looking for the MV…</string>
+    <string name="mv_status_playing">playing</string>
+    <string name="mv_status_no_mv">this song has no official MV</string>
+    <string name="mv_status_search_failed">couldn\'t search (check your connection)</string>
+    <string name="mv_status_url_failed">found the MV but couldn\'t get the video</string>
+    <string name="mv_status_play_failed">the video failed to play</string>
+    <string name="mv_status_metered">not playing on mobile data (Wi-Fi only is on)</string>
 </resources>

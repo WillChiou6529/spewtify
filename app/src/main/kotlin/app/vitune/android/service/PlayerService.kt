@@ -387,6 +387,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             }
             subscribe(PlayerPreferences.volumeNormalizationBaseGainProperty) { maybeNormalizeVolume() }
             subscribe(PlayerPreferences.volumeNormalizationProperty) { maybeNormalizeVolume() }
+            subscribe(PlayerPreferences.appVolumeProperty) { applyAppVolume() }
             subscribe(PlayerPreferences.sponsorBlockEnabledProperty) { maybeSponsorBlock() }
 
             launch {
@@ -649,6 +650,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
     }
 
+    /** Spewtify：App 內音量（播放畫面的音量滑桿）；滑桿位置平方＝實際音量，小聲那段比較好調 */
+    private fun applyAppVolume() {
+        player.volume = PlayerPreferences.appVolume.coerceIn(0f, 1f).let { it * it }
+    }
+
     private fun maybeNormalizeVolume() {
         if (!PlayerPreferences.volumeNormalization) {
             loudnessEnhancer?.enabled = false
@@ -656,7 +662,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             loudnessEnhancer = null
             volumeNormalizationJob?.cancel()
             volumeNormalizationJob?.invokeOnCompletion { volumeNormalizationJob = null }
-            player.volume = 1f
+            applyAppVolume()
             return
         }
 
@@ -1406,20 +1412,32 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }?.getOrNull()
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
 
-                    val info = runCatching {
-                        Dependencies.runDownload(mediaId)
+                    fun extract(id: String) = runCatching {
+                        Dependencies.runDownload(id)
                     }.mapCatching {
                         YouTubeDLResponse.fromString(it)
                     }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
-                    if (info?.id != mediaId) throw VideoIdMismatchException()
-                    val format = info.formats?.firstOrNull { it.formatId == info.formatId }
-
-                    val uri =
-                        runCatching { info.url?.toUri() }.getOrNull() ?: throw UnplayableException()
+                        ?.takeIf { it.id == id && it.url != null }
 
                     val mediaItem = runCatching {
                         runBlocking(Dispatchers.IO) { findMediaItem(mediaId) }
                     }.getOrNull()
+
+                    // Spewtify：這個版本取不到（地區限制、下架、年齡限制…）就找同一首歌的其他版本頂上，
+                    // 還是不行才丟例外（「播放失敗自動跳下一首」會接手）
+                    val info = extract(mediaId) ?: runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            AlternativeSource.find(
+                                mediaId = mediaId,
+                                title = mediaItem?.mediaMetadata?.title?.toString(),
+                                artist = mediaItem?.mediaMetadata?.artist?.toString()
+                            )
+                        }
+                    }.getOrNull()?.let(::extract) ?: throw UnplayableException()
+                    val format = info.formats?.firstOrNull { it.formatId == info.formatId }
+
+                    val uri =
+                        runCatching { info.url?.toUri() }.getOrNull() ?: throw UnplayableException()
 
                     val extras = mediaItem?.mediaMetadata?.extras?.songBundle
                     if (extras?.durationText == null) {

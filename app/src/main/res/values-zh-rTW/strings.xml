@@ -457,4 +457,13 @@
     <string name="vibe_from_liked">你收藏裡的</string>
     <string name="vibe_official_playlists">相關播放清單</string>
     <string name="vibe_nothing">這個分類暫時找不到歌</string>
+    <string name="app_volume">音量</string>
+    <string name="format_mv_status">最近一首 MV：%1$s — %2$s</string>
+    <string name="mv_status_searching">正在找 MV…</string>
+    <string name="mv_status_playing">播放中</string>
+    <string name="mv_status_no_mv">這首沒有官方 MV</string>
+    <string name="mv_status_search_failed">找不到（網路連不上）</string>
+    <string name="mv_status_url_failed">有 MV，但取不到影片</string>
+    <string name="mv_status_play_failed">影片播放失敗</string>
+    <string name="mv_status_metered">用行動網路所以沒播（開了「只在 Wi-Fi」）</string>
 </resources>

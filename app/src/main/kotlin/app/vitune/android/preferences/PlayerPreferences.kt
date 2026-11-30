@@ -35,8 +35,14 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var persistentQueue by boolean(true)
     /** Spewtify：播放畫面背景放官方 MV 片段（沒有 MV 就顯示封面） */
     var mvBackground by boolean(true)
-    /** Spewtify：MV 背景只在 Wi-Fi（不計流量的網路）播，省行動數據 */
-    var mvBackgroundWifiOnly by boolean(true)
+    /**
+     * Spewtify：MV 背景只在 Wi-Fi（不計流量的網路）播。預設關：MV 只在畫面亮著、播放畫面展開時播（360p、有快取），
+     * 流量很小；原本預設開，騎車用行動網路時永遠看不到 MV
+     */
+    var mvBackgroundWifiOnly by boolean(false)
+    /** Spewtify：App 內音量（播放畫面的音量滑桿位置 0~1；實際音量＝平方），可以調到比手機最小音量還小 */
+    val appVolumeProperty = float(1f)
+    var appVolume by appVolumeProperty
     var stopWhenClosed by boolean(false)
     var stopOnMinimumVolume by boolean(true)
 
@@ -55,7 +61,8 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var lyricsKeepScreenAwake by boolean(false)
     var lyricsShowSystemBars by boolean(true)
 
-    var skipOnError by boolean(false)
+    /** Spewtify：預設開——有一首取不到串流時跳下一首，不要整個停住 */
+    var skipOnError by boolean(true)
     var handleAudioFocus by boolean(true)
 
     var pauseCache by boolean(false)

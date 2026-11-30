@@ -109,17 +109,38 @@ private fun rememberIsForeground(): Boolean {
     return foreground
 }
 
+/** Spewtify：最近一首 MV 的狀態，設定頁「MV 背景」下面顯示，方便看出卡在哪一關 */
+enum class MvStatusKind { SEARCHING, PLAYING, NO_MV, SEARCH_FAILED, URL_FAILED, PLAY_FAILED, SKIPPED_METERED }
+
+data class MvStatus(val kind: MvStatusKind, val title: String)
+
+object MvDiagnostics {
+    var last by mutableStateOf<MvStatus?>(null)
+}
+
+private fun report(kind: MvStatusKind, title: String?) {
+    MvDiagnostics.last = MvStatus(kind, title.orEmpty())
+}
+
 private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?): String? = withContext(Dispatchers.IO) {
-    mvUrlCache[mediaId]?.let { return@withContext it.ifEmpty { null } }
+    mvUrlCache[mediaId]?.let { cached ->
+        if (cached.isEmpty()) report(MvStatusKind.NO_MV, title)
+        return@withContext cached.ifEmpty { null }
+    }
     // 連按下一首時，前幾首還沒找完就被取消，不會一直排隊跑 yt-dlp、跟真正要播的歌搶資源
     delay(700)
+    report(MvStatusKind.SEARCHING, title)
     // 網路失敗（沒網路、逾時）不記住，下次展開再找；只有「確定沒有 MV」才記成 ""
     val result = Innertube.officialMusicVideo(title, artist, mediaId) ?: return@withContext null
     val mvId = result
         .onFailure { Log.w(TAG, "找 MV 失敗：$title", it) }
-        .getOrElse { return@withContext null }
+        .getOrElse {
+            report(MvStatusKind.SEARCH_FAILED, title)
+            return@withContext null
+        }
         ?: run {
             Log.i(TAG, "$title → 沒有 MV")
+            report(MvStatusKind.NO_MV, title)
             mvUrlCache[mediaId] = ""
             return@withContext null
         }
@@ -127,7 +148,10 @@ private suspend fun resolveMvUrl(mediaId: String, title: String, artist: String?
         .onFailure { Log.w(TAG, "取 MV 網址失敗：$mvId", it) }
         .getOrNull()
         ?.takeIf { it.isNotEmpty() }
-        ?: return@withContext null
+        ?: run {
+            report(MvStatusKind.URL_FAILED, title)
+            return@withContext null
+        }
     Log.i(TAG, "$title → MV $mvId")
     mvUrlCache[mediaId] = url
     url
@@ -152,8 +176,13 @@ fun MvBackground(
     val mediaId = mediaItem?.mediaId
     val unmetered = rememberIsUnmetered()
     val foreground = rememberIsForeground()
-    val enabled = active && foreground && mediaId != null && !mediaId.startsWith(LOCAL_KEY_PREFIX) &&
-        PlayerPreferences.mvBackground && (!PlayerPreferences.mvBackgroundWifiOnly || unmetered)
+    val wanted = active && foreground && mediaId != null && !mediaId.startsWith(LOCAL_KEY_PREFIX) &&
+        PlayerPreferences.mvBackground
+    val blockedByMeteredNetwork = wanted && PlayerPreferences.mvBackgroundWifiOnly && !unmetered
+    val enabled = wanted && !blockedByMeteredNetwork
+    LaunchedEffect(blockedByMeteredNetwork, mediaId) {
+        if (blockedByMeteredNetwork) report(MvStatusKind.SKIPPED_METERED, mediaItem?.mediaMetadata?.title?.toString())
+    }
 
     val url by produceState<String?>(initialValue = null, mediaId, enabled) {
         value = null
@@ -193,7 +222,10 @@ fun MvBackground(
         }
         textureView.addOnLayoutChangeListener(layoutListener)
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() = onShowing(true)
+            override fun onRenderedFirstFrame() {
+                report(MvStatusKind.PLAYING, mediaItem?.mediaMetadata?.title?.toString())
+                onShowing(true)
+            }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 lastSize = videoSize
@@ -202,6 +234,7 @@ fun MvBackground(
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Log.w(TAG, "MV 播放失敗", error)
+                report(MvStatusKind.PLAY_FAILED, mediaItem?.mediaMetadata?.title?.toString())
                 mediaId?.let { mvUrlCache.remove(it) }   // 網址可能過期，下次重抓
                 onShowing(false)
             }
