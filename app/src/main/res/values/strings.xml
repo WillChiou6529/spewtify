@@ -471,4 +471,8 @@
     <string name="offline_skipped">No connection — skipped to the next downloaded song</string>
     <string name="prefetch_upcoming">Pre-download upcoming songs</string>
     <string name="prefetch_upcoming_description">While online, save the next 10 songs in the queue so playback continues when you lose signal</string>
+    <string name="top_mixes">Your top mixes</string>
+    <string name="format_top_mix">%1$s Mix</string>
+    <string name="format_top_mix_subtitle">%1$d of your songs + picks</string>
+    <string name="top_mix_discover">New picks for you</string>
 </resources>

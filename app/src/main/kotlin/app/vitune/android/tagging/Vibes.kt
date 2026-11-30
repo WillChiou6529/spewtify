@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.random.Random
+import app.vitune.providers.innertube.models.Context as YtContext
 
 private const val TAG = "Vibes"
 
@@ -128,6 +129,22 @@ object OfficialPlaylists {
             .groupBy({ it.first }, { it.second })
         if (map.isNotEmpty()) categories = map
         map
+    }
+
+    /** 某個標籤的官方分類裡所有歌單 id（沒有對應的官方分類就是空的）；給 TagSources 用 */
+    suspend fun playlistIds(tag: Tag, context: YtContext): List<String> = coroutineScope {
+        val cats = catching { categories() }.getOrDefault(emptyMap())
+        cats[tag].orEmpty().map { (browseId, params) ->
+            async {
+                catching {
+                    Innertube.browse(BrowseBody(context = context, browseId = browseId, params = params))
+                        ?.getOrNull()?.items.orEmpty()
+                        .flatMap { it.items }
+                        .filterIsInstance<Innertube.PlaylistItem>()
+                        .mapNotNull { it.info?.endpoint?.browseId }
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten().distinct()
     }
 
     /** 首頁篩選用：官方對應分類裡的歌單（有封面，點了開歌單頁）；網路失敗回空清單。 */

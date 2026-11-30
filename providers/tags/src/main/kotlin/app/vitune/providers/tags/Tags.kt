@@ -4,7 +4,8 @@ package app.vitune.providers.tags
  * Spewtify 的標準分類。曲風（GENRE）與心情（MOOD）各一組固定 id，
  * 不管來源是 YouTube Music 官方分類名稱還是 Last.fm 標籤，都先正規化成這裡的 id 再存進資料庫。
  */
-enum class TagKind { GENRE, MOOD }
+/** 曲風、心情、年代（年代只看官方年代歌單與 Last.fm，不靠歌手推估：同一位歌手會跨很多年代） */
+enum class TagKind { GENRE, MOOD, DECADE }
 
 enum class Tag(
     val id: String,
@@ -15,8 +16,15 @@ enum class Tag(
 ) {
     // ---- 曲風 ----
     CPOP("cpop", TagKind.GENRE, "華語", "C-Pop", listOf(
-        "mandopop", "cantopop", "mandopop & cantopop", "c-pop", "cpop", "chinese", "chinese pop",
-        "taiwanese", "taiwan", "hong kong", "hokkien", "華語", "中文", "國語", "粵語", "台語", "華語流行"
+        "mandopop", "mandopop & cantopop", "c-pop", "cpop", "chinese", "chinese pop",
+        "taiwanese", "taiwan", "taiwan music", "華語", "中文", "國語", "華語流行"
+    )),
+    // Spewtify v3：台語、粵語從華語拆出來（各有自己的合輯）
+    TAIWANESE("taiwanese", TagKind.GENRE, "台語", "Taiwanese", listOf(
+        "hokkien", "taiwanese hokkien", "minnan", "台語", "台語歌", "台語流行", "閩南語", "台語金曲"
+    )),
+    CANTOPOP("cantopop", TagKind.GENRE, "粵語", "Cantopop", listOf(
+        "cantopop", "canto-pop", "cantonese", "hong kong", "hong kong music", "粵語", "廣東話", "港樂"
     )),
     JPOP("jpop", TagKind.GENRE, "日語", "J-Pop", listOf(
         "j-pop", "jpop", "japanese", "anime", "j-rock", "jrock", "city pop", "vocaloid", "anisong", "日語", "日文"
@@ -55,8 +63,10 @@ enum class Tag(
         "classical", "piano", "orchestral", "instrumental", "neoclassical", "neo-classical", "古典", "鋼琴"
     )),
     FOLK("folk", TagKind.GENRE, "民謠", "Folk", listOf(
-        "folk", "folk & acoustic", "acoustic", "singer-songwriter", "country", "country & americana",
-        "americana", "bluegrass", "民謠"
+        "folk", "folk & acoustic", "acoustic", "singer-songwriter", "民謠"
+    )),
+    COUNTRY("country", TagKind.GENRE, "鄉村", "Country", listOf(
+        "country", "country & americana", "americana", "bluegrass", "country pop", "鄉村"
     )),
     SOUNDTRACK("soundtrack", TagKind.GENRE, "原聲帶", "Soundtrack", listOf(
         "soundtrack", "soundtracks", "soundtracks & musicals", "ost", "film score", "score",
@@ -77,6 +87,12 @@ enum class Tag(
     POP("pop", TagKind.GENRE, "流行", "Pop", listOf(
         "pop", "pop music", "dance pop", "synthpop", "synth-pop", "electropop", "teen pop", "流行"
     )),
+    SOFT_POP("softpop", TagKind.GENRE, "軟式流行", "Soft pop", listOf(
+        "soft pop", "soft rock", "lite pop", "adult contemporary", "軟式流行", "輕流行"
+    )),
+    CLASSIC("classic", TagKind.GENRE, "經典", "Classics", listOf(
+        "oldies", "golden oldies", "classic hits", "evergreen", "經典", "經典老歌", "老歌", "懷舊"
+    )),
 
     // ---- 心情 ----
     CHILL("chill", TagKind.MOOD, "放鬆", "Chill", listOf(
@@ -84,7 +100,7 @@ enum class Tag(
         "ambient", "放鬆"
     )),
     ENERGY("energy", TagKind.MOOD, "提神", "Energy", listOf(
-        "energy boosters", "energy booster", "energetic", "energy", "upbeat", "hype", "提神"
+        "energy boosters", "energy booster", "energetic", "energy", "energize", "upbeat", "hype", "提神"
     )),
     FEEL_GOOD("feelgood", TagKind.MOOD, "心情好", "Feel good", listOf(
         "feel good", "feel-good", "feelgood", "happy", "uplifting", "fun", "summer", "快樂"
@@ -109,7 +125,15 @@ enum class Tag(
     )),
     COMMUTE("commute", TagKind.MOOD, "通勤", "Commute", listOf(
         "commute", "driving", "road trip", "drive", "travel", "通勤", "開車"
-    ));
+    )),
+
+    // ---- 年代（YouTube Music「年代」分類下的區塊名稱、Last.fm 的 80s 這種標籤） ----
+    D1970("1970s", TagKind.DECADE, "70 年代", "1970s", listOf("1970s", "70s", "70年代", "七零年代")),
+    D1980("1980s", TagKind.DECADE, "80 年代", "1980s", listOf("1980s", "80s", "80年代", "八零年代")),
+    D1990("1990s", TagKind.DECADE, "90 年代", "1990s", listOf("1990s", "90s", "90年代", "九零年代")),
+    D2000("2000s", TagKind.DECADE, "2000 年代", "2000s", listOf("2000s", "00s", "2000年代")),
+    D2010("2010s", TagKind.DECADE, "2010 年代", "2010s", listOf("2010s", "10s", "2010年代")),
+    D2020("2020s", TagKind.DECADE, "2020 年代", "2020s", listOf("2020s", "20s", "2020年代"));
 
     val aliases: List<String> = aliases
 
@@ -127,8 +151,9 @@ data class WeightedTag(val tag: Tag, val weight: Float)
  * 每首歌最多保留 [maxGenres] 個曲風、[maxMoods] 個心情，取權重最高的；
  * 同一個標籤出現多次時取最大權重。
  */
-fun List<WeightedTag>.pickTop(maxGenres: Int = 2, maxMoods: Int = 2): List<WeightedTag> {
+fun List<WeightedTag>.pickTop(maxGenres: Int = 3, maxMoods: Int = 2, maxDecades: Int = 1): List<WeightedTag> {
     val best = groupBy { it.tag }.map { (tag, list) -> WeightedTag(tag, list.maxOf { it.weight }) }
     return best.filter { it.tag.kind == TagKind.GENRE }.sortedByDescending { it.weight }.take(maxGenres) +
-        best.filter { it.tag.kind == TagKind.MOOD }.sortedByDescending { it.weight }.take(maxMoods)
+        best.filter { it.tag.kind == TagKind.MOOD }.sortedByDescending { it.weight }.take(maxMoods) +
+        best.filter { it.tag.kind == TagKind.DECADE }.sortedByDescending { it.weight }.take(maxDecades)
 }

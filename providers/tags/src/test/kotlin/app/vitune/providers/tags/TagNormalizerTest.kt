@@ -18,7 +18,9 @@ class TagNormalizerTest {
             "Dance & Electronic" to Tag.ELECTRONIC,
             "Jazz" to Tag.JAZZ,
             "Classical" to Tag.CLASSICAL,
-            "Country & Americana" to Tag.FOLK,
+            "Country & Americana" to Tag.COUNTRY,
+            "Hong Kong music" to Tag.CANTOPOP,
+            "Taiwan music" to Tag.CPOP,
             "Folk & Acoustic" to Tag.FOLK,
             "Indie & Alternative" to Tag.INDIE,
             "Metal" to Tag.METAL,
@@ -39,6 +41,7 @@ class TagNormalizerTest {
             "Chill" to Tag.CHILL,
             "Commute" to Tag.COMMUTE,
             "Energy Boosters" to Tag.ENERGY,
+            "Energize" to Tag.ENERGY,
             "Feel Good" to Tag.FEEL_GOOD,
             "Focus" to Tag.FOCUS,
             "Party" to Tag.PARTY,
@@ -71,6 +74,26 @@ class TagNormalizerTest {
         assertEquals(Tag.BALLAD, n("抒情"))
         assertEquals(Tag.ROCK, n("搖滾"))
         assertEquals(Tag.ROMANCE, n("情歌"))
+        assertEquals(Tag.TAIWANESE, n("台語"))
+        assertEquals(Tag.CANTOPOP, n("粵語"))
+        assertEquals(Tag.CLASSIC, n("經典老歌"))
+        assertEquals(Tag.SOFT_POP, n("軟式流行"))
+    }
+
+    @Test
+    fun newGenresAndDecades() {
+        assertEquals(Tag.TAIWANESE, n("hokkien"))
+        assertEquals(Tag.CANTOPOP, n("cantopop"))
+        assertEquals(Tag.CPOP, n("Mandopop & Cantopop"))
+        assertEquals(Tag.COUNTRY, n("country"))
+        assertEquals(Tag.CLASSIC, n("oldies"))
+        assertEquals(Tag.SOFT_POP, n("soft pop"))
+        assertEquals(Tag.D1980, n("1980s"))
+        assertEquals(Tag.D1990, n("90s"))
+        assertEquals(Tag.D2000, n("'00s"))
+        assertEquals(Tag.D2010, n("2010s"))
+        assertNull(n("1960s"))
+        assertNull(n("Decades"))
     }
 
     @Test
@@ -79,8 +102,6 @@ class TagNormalizerTest {
         assertNull(n("   "))
         assertNull(n("seen live"))
         assertNull(n("favorites"))
-        assertNull(n("1980s"))
-        assertNull(n("90s"))
         assertNull(n("funky"))      // 不能因為含 fun 被當成心情好
     }
 
@@ -91,7 +112,7 @@ class TagNormalizerTest {
             WeightedTag(Tag.JAZZ, 0.2f), WeightedTag(Tag.SAD, 0.6f), WeightedTag(Tag.CHILL, 0.3f),
             WeightedTag(Tag.SLEEP, 0.1f)
         ).pickTop()
-        assertEquals(listOf(Tag.POP, Tag.ROCK, Tag.SAD, Tag.CHILL), tags.map { it.tag })
+        assertEquals(listOf(Tag.POP, Tag.ROCK, Tag.JAZZ, Tag.SAD, Tag.CHILL), tags.map { it.tag })
         assertEquals(0.9f, tags.first().weight)
     }
 

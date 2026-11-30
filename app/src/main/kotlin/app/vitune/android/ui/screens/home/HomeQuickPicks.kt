@@ -1,5 +1,7 @@
 package app.vitune.android.ui.screens.home
 
+import app.vitune.android.tagging.TopMixes
+import app.vitune.android.ui.components.themed.TopMixRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -140,6 +142,12 @@ fun QuickPicks(
     val dailyMixes by produceState(initialValue = DailyMixes.lastLoaded, retryKey) {
         value = DailyMixes.load(context.applicationContext)
     }
+
+    // Spewtify：你的熱門合輯（只查資料庫，不連網路；點了才產生歌單）
+    val topMixes by produceState(initialValue = TopMixes.lastList, retryKey) {
+        value = catching { TopMixes.list() }.getOrDefault(value)
+    }
+    var loadingMix by remember { mutableStateOf<String?>(null) }
 
     // Spewtify：排行榜（台灣、全球、日韓美）與台灣熱門藝人，記憶體快取 1 小時
     val chartCards by produceState(initialValue = Charts.lastHomeCards, retryKey) {
@@ -565,6 +573,29 @@ fun QuickPicks(
                             onClick = { mix ->
                                 binder?.stopRadio()
                                 binder?.player?.forcePlayFromBeginning(mix.songs.map { it.toSong().asMediaItem })
+                            }
+                        )
+                    }
+
+                    if (topMixes.isNotEmpty()) {
+                        BasicText(
+                            text = stringResource(R.string.top_mixes),
+                            style = sectionTitleStyle,
+                            modifier = sectionTextModifier
+                        )
+                        TopMixRow(
+                            mixes = topMixes,
+                            loadingId = loadingMix,
+                            contentPadding = endPaddingValues,
+                            onClick = { mix ->
+                                loadingMix = mix.id
+                                coroutineScope.launch {
+                                    try {
+                                        playTopMix(mix, binder, context)
+                                    } finally {
+                                        loadingMix = null
+                                    }
+                                }
                             }
                         )
                     }

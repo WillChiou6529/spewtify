@@ -1,5 +1,6 @@
 package app.vitune.android
 
+import app.vitune.android.models.ArtistCount
 import android.content.ContentValues
 import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE
@@ -887,6 +888,30 @@ interface DatabaseAccessor {
     )
     @RewriteQueriesToDropUnusedColumns
     fun songsWithTag(tag: String, limit: Int): List<Song>
+
+    /** Spewtify 熱門合輯：收藏最多的歌手（依收藏首數）。 */
+    @Query(
+        """
+        SELECT Artist.id AS id, Artist.name AS name, Artist.thumbnailUrl AS thumbnailUrl, COUNT(DISTINCT Song.id) AS count
+        FROM Song
+        JOIN SongArtistMap ON Song.id = SongArtistMap.songId
+        JOIN Artist ON Artist.id = SongArtistMap.artistId
+        WHERE Song.likedAt IS NOT NULL AND NOT Song.blacklisted
+        GROUP BY Artist.id ORDER BY count DESC LIMIT :limit
+        """
+    )
+    fun topLikedArtistsNow(limit: Int): List<ArtistCount>
+
+    /** Spewtify 熱門合輯：某位歌手在收藏裡的歌，最常聽的排前面。 */
+    @Query(
+        """
+        SELECT Song.* FROM Song JOIN SongArtistMap ON Song.id = SongArtistMap.songId
+        WHERE SongArtistMap.artistId = :artistId AND Song.likedAt IS NOT NULL AND NOT Song.blacklisted
+        ORDER BY Song.totalPlayTimeMs DESC
+        """
+    )
+    @RewriteQueriesToDropUnusedColumns
+    fun likedSongsOfArtistNow(artistId: String): List<Song>
 
     // ---- Spewtify：情境（S6）與手動編輯分類 ----
 

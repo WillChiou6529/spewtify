@@ -42,7 +42,9 @@ private const val TAG = "SongTagger"
  */
 object SongTagger {
     /** 分類規則改版就加 1：App 更新後第一次執行會清掉狀態、重抓索引、全部重新分類（手動標籤保留）。 */
-    private const val RULES_VERSION = 3   // 3：歌手名切割修正（Taylor Swift 不再被切成 Swi）
+    // 3：歌手名切割修正（Taylor Swift 不再被切成 Swi）
+    // 4：新增台語、粵語、鄉村、經典、軟式流行、6 個年代（更新後自動全部重新分類一次）
+    private const val RULES_VERSION = 4
     private const val BATCH = 50
     private const val MAX_PER_RUN = 500
     private const val ARTIST_MIN_HITS = 1
@@ -152,7 +154,8 @@ object SongTagger {
         val confidence = 0.5f + 0.5f * (total / 3f).coerceAtMost(1f)
         return merged.mapNotNull { (id, hits) ->
             val share = hits / total
-            val tag = Tag.fromId(id) ?: return@mapNotNull null
+            // 年代不靠歌手推估（同一位歌手會跨很多年代）
+            val tag = Tag.fromId(id)?.takeIf { it.kind != TagKind.DECADE } ?: return@mapNotNull null
             if (hits < ARTIST_MIN_HITS || share < ARTIST_MIN_SHARE) null
             else Candidate(WeightedTag(tag, (0.4f + 0.5f * share) * confidence), SongTag.SOURCE_YT_ARTIST)
         }
@@ -180,7 +183,8 @@ object SongTagger {
 
         return votes.mapNotNull { (id, n) ->
             val share = n.toFloat() / voters
-            val tag = Tag.fromId(id) ?: return@mapNotNull null
+            // 年代也不靠電台鄰居推估
+            val tag = Tag.fromId(id)?.takeIf { it.kind != TagKind.DECADE } ?: return@mapNotNull null
             if (n < RADIO_MIN_VOTES || share < RADIO_MIN_SHARE) null
             else Candidate(WeightedTag(tag, 0.3f + 0.4f * share), SongTag.SOURCE_YT_RADIO)
         }

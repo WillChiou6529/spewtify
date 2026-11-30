@@ -46,12 +46,19 @@ object GenreCovers {
     /** 不連網路，只看記憶體（畫面重建時先拿來顯示）。 */
     fun peek(item: Innertube.Mood.Item): String? = memory[item.key]?.ifEmpty { null }
 
-    suspend fun cover(context: Context, item: Innertube.Mood.Item): String? = withContext(Dispatchers.IO) {
+    suspend fun cover(context: Context, item: Innertube.Mood.Item): String? = cached(context, item.key) { fetch(item) }
+
+    /** 不連網路，只看記憶體（任意 key，熱門合輯也用） */
+    fun peek(key: String): String? = memory[key]?.ifEmpty { null }
+
+    /**
+     * 通用的封面快取（熱門合輯也用）：fetch 回網址、""（確定沒有）或 null（網路失敗，不記，下次再試）。
+     */
+    suspend fun cached(context: Context, key: String, fetch: suspend () -> String?): String? = withContext(Dispatchers.IO) {
         loadDisk(context)
-        memory[item.key]?.let { return@withContext it.ifEmpty { null } }
-        // 網路失敗回 null 不記，下次再試；確定沒有封面才記 ""
-        val url = semaphore.withPermit { fetch(item) } ?: return@withContext null
-        memory[item.key] = url
+        memory[key]?.let { return@withContext it.ifEmpty { null } }
+        val url = semaphore.withPermit { fetch() } ?: return@withContext null
+        memory[key] = url
         saveDisk(context)
         url.ifEmpty { null }
     }

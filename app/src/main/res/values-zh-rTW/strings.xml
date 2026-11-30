@@ -469,4 +469,8 @@
     <string name="offline_skipped">沒有網路，已跳到下一首已下載的歌</string>
     <string name="prefetch_upcoming">自動預先下載接下來的歌</string>
     <string name="prefetch_upcoming_description">有網路時先存好待播清單接下來 10 首，騎車進山區沒訊號也能接著播</string>
+    <string name="top_mixes">你的熱門合輯</string>
+    <string name="format_top_mix">%1$s合輯</string>
+    <string name="format_top_mix_subtitle">收藏 %1$d 首＋推薦</string>
+    <string name="top_mix_discover">為你找的新歌</string>
 </resources>
