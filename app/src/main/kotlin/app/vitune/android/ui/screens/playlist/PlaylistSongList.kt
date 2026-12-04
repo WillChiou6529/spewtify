@@ -92,10 +92,10 @@ fun PlaylistSongList(
 
     var playlistPage by persist<Innertube.PlaylistOrAlbumPage?>("playlist/$browseId/playlistPage")
 
+    // Spewtify：每次打開都重抓（排行榜「今日熱播」「20 大」每天在變）；手上有舊的就先顯示，新的到了再換，
+    // 抓失敗就留著舊的，不會變空白
     LaunchedEffect(Unit) {
-        if (playlistPage != null && playlistPage?.songsPage?.continuation == null) return@LaunchedEffect
-
-        playlistPage = withContext(Dispatchers.IO) {
+        val fresh = withContext(Dispatchers.IO) {
             Innertube
                 .playlistPage(BrowseBody(browseId = browseId, params = params))
                 ?.completed(
@@ -104,6 +104,7 @@ fun PlaylistSongList(
                 )
                 ?.getOrNull()
         }
+        if (fresh != null || playlistPage == null) playlistPage = fresh
     }
 
     var isImportingPlaylist by rememberSaveable { mutableStateOf(false) }
