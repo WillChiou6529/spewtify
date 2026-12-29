@@ -22,6 +22,7 @@ import app.vitune.android.preferences.DataPreferences
 import app.vitune.providers.innertube.Innertube
 import app.vitune.providers.innertube.models.bodies.NextBody
 import app.vitune.providers.innertube.requests.nextPage
+import app.vitune.providers.tags.ForYou
 import app.vitune.providers.tags.LastFm
 import app.vitune.providers.tags.Tag
 import app.vitune.providers.tags.TagKind
@@ -94,7 +95,8 @@ object SongTagger {
         val seen = HashSet<String>()
         while (processed < MAX_PER_RUN) {
             // 沒存狀態的歌下一批還會出現，用 seen 避免同一首重查
-            val batch = Database.likedSongsNeedingTags(since, untaggedSince, BATCH).filter { seen.add(it.id) }
+            // 收藏的先做，再做聽過 30 秒以上的（首頁「為你推薦」要用聽過的歌算曲風偏好）
+            val batch = Database.songsNeedingTags(since, untaggedSince, BATCH, ForYou.HEARD_MS).filter { seen.add(it.id) }
             if (batch.isEmpty()) break
             batch.forEach { song ->
                 processed++

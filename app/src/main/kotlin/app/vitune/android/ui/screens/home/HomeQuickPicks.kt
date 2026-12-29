@@ -1,6 +1,13 @@
 package app.vitune.android.ui.screens.home
 
 import app.vitune.android.tagging.TopMixes
+import app.vitune.android.tagging.ForYouFeed
+import app.vitune.providers.tags.ForYou
+import app.vitune.android.utils.forcePlayAtIndex
+import app.vitune.core.ui.utils.roundedShape
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.vitune.android.ui.components.themed.TopMixRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -216,6 +223,28 @@ fun QuickPicks(
         }
     }
 
+    // Spewtify：為你推薦（依聽歌時間算曲風偏好，只推沒聽過的歌；一天一批，「換一批」重抽）
+    var forYou by remember { mutableStateOf(ForYouFeed.lastLoaded) }
+    var forYouLoading by remember { mutableStateOf(false) }
+    var forYouRefresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(retryKey, forYouRefresh) {
+        forYouLoading = true
+        val result = catching { ForYouFeed.load(context.applicationContext, refresh = forYouRefresh > 0) }.getOrNull()
+        when {
+            result == null -> if (forYouRefresh == 0) forYou = emptyList() // 資料太少：改顯示「開始聆聽」
+            result.isNotEmpty() -> forYou = result
+            forYouRefresh > 0 -> context.toast(R.string.top_mix_refresh_failed)
+        }
+        forYouLoading = false
+    }
+    val forYouMediaItems = remember(forYou) { forYou.map { it.song.toSong().asMediaItem } }
+    // 「開始聆聽」（資料太少時的備案）也不放聽過的歌
+    val heardIds by produceState(initialValue = emptySet<String>(), retryKey) {
+        value = withContext(Dispatchers.IO) {
+            catching { Database.heardOrExcludedIds(ForYou.HEARD_MS).toHashSet() }.getOrDefault(value)
+        }
+    }
+
     var trending by persist<Song?>("home/trending")
 
     var relatedPageResult by persist<Result<Innertube.RelatedPage?>?>(tag = "home/relatedPageResult")
@@ -336,9 +365,92 @@ fun QuickPicks(
                 ShortcutGrid(shortcuts = shortcuts, contentPadding = endPaddingValues)
 
                 // 推薦頁（開始聆聽、熱門專輯、相似藝人、推薦播放清單）失敗時，排行榜／熱門藝人／電台／Daily Mix 照樣顯示
+                if (forYou.isNotEmpty()) {
+                    BasicText(
+                        text = stringResource(R.string.for_you_subtitle),
+                        style = typography.xs.secondary,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 24.dp)
+                            .padding(endPaddingValues)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 2.dp, bottom = 8.dp)
+                            .padding(endPaddingValues)
+                    ) {
+                        BasicText(
+                            text = stringResource(R.string.for_you_title),
+                            style = sectionTitleStyle,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BasicText(
+                            text = stringResource(R.string.top_mix_refresh),
+                            style = typography.xs.semiBold.copy(
+                                color = if (forYouLoading) colorPalette.textDisabled else colorPalette.text
+                            ),
+                            modifier = Modifier
+                                .clip(18.dp.roundedShape)
+                                .background(colorPalette.background2)
+                                .clickable(enabled = !forYouLoading) { forYouRefresh++ }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                    val exploreLabel = stringResource(R.string.for_you_explore)
+                    LazyHorizontalGrid(
+                        state = quickPicksLazyGridState,
+                        rows = GridCells.Fixed(3),
+                        flingBehavior = rememberSnapFlingBehavior(snapLayoutInfoProvider),
+                        contentPadding = endPaddingValues,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 3)
+                    ) {
+                        itemsIndexed(items = forYou, key = { _, item -> item.song.id }) { index, item ->
+                            val song = remember(item) { item.song.toSong() }
+                            SongItem(
+                                song = song,
+                                thumbnailSize = Dimensions.thumbnails.song,
+                                modifier = Modifier
+                                    .combinedClickable(
+                                        onLongClick = {
+                                            menuState.display {
+                                                NonQueuedMediaItemMenu(
+                                                    onDismiss = menuState::hide,
+                                                    mediaItem = forYouMediaItems[index]
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            // 整批 30 首當播放佇列，從點的那首開始
+                                            binder?.stopRadio()
+                                            binder?.player?.forcePlayAtIndex(forYouMediaItems, index)
+                                        }
+                                    )
+                                    .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                    .width(itemInHorizontalGridWidth),
+                                trailingContent = {
+                                    BasicText(
+                                        text = tagDisplayName(item.tag).let {
+                                            if (item.explore) "$exploreLabel·$it" else it
+                                        },
+                                        style = typography.xxs.secondary,
+                                        maxLines = 1
+                                    )
+                                },
+                                showDuration = false,
+                                isPlaying = playing && currentMediaId == song.id
+                            )
+                        }
+                    }
+                }
+
                 val related = relatedPageResult?.getOrNull()
                 if (related != null) {
-                    BasicText(
+                    if (forYou.isEmpty()) BasicText(
                         text = stringResource(R.string.home_start_listening_subtitle),
                         style = typography.xs.secondary,
                         modifier = Modifier
@@ -346,6 +458,7 @@ fun QuickPicks(
                             .padding(top = 24.dp)
                             .padding(endPaddingValues)
                     )
+                    if (forYou.isEmpty()) {
                     BasicText(
                         text = stringResource(R.string.home_start_listening),
                         style = sectionTitleStyle,
@@ -363,54 +476,8 @@ fun QuickPicks(
                             .fillMaxWidth()
                             .height((Dimensions.thumbnails.song + Dimensions.items.verticalPadding * 2) * 3)
                     ) {
-                        trending?.let { song ->
-                            item {
-                                SongItem(
-                                    modifier = Modifier
-                                        .combinedClickable(
-                                            onLongClick = {
-                                                menuState.display {
-                                                    NonQueuedMediaItemMenu(
-                                                        onDismiss = menuState::hide,
-                                                        mediaItem = song.asMediaItem,
-                                                        onRemoveFromQuickPicks = {
-                                                            query {
-                                                                Database.clearEventsFor(song.id)
-                                                            }
-                                                        }
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                val mediaItem = song.asMediaItem
-                                                binder?.stopRadio()
-                                                binder?.player?.forcePlay(mediaItem)
-                                                binder?.setupRadio(
-                                                    NavigationEndpoint.Endpoint.Watch(videoId = mediaItem.mediaId)
-                                                )
-                                            }
-                                        )
-                                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
-                                        .width(itemInHorizontalGridWidth),
-                                    song = song,
-                                    thumbnailSize = Dimensions.thumbnails.song,
-                                    trailingContent = {
-                                        Image(
-                                            painter = painterResource(R.drawable.star),
-                                            contentDescription = null,
-                                            colorFilter = ColorFilter.tint(colorPalette.accent),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    showDuration = false,
-                                    isPlaying = playing && currentMediaId == song.id
-                                )
-                            }
-                        }
-
                         items(
-                            items = related.songs?.dropLast(if (trending == null) 0 else 1)
-                                ?: emptyList(),
+                            items = related.songs.orEmpty().filter { it.key !in heardIds },
                             key = Innertube.SongItem::key
                         ) { song ->
                             SongItem(
@@ -441,6 +508,7 @@ fun QuickPicks(
                                 isPlaying = playing && currentMediaId == song.key
                             )
                         }
+                    }
                     }
 
                     // Spotify 順序：開始聆聽 → 熱門專輯和單曲（大方卡）→ 排行榜 → 熱門藝人 → 為你打造

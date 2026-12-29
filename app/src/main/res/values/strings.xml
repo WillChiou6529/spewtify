@@ -424,6 +424,9 @@
     <string name="browse_all">Browse all</string>
     <string name="home_start_listening">Start listening</string>
     <string name="home_start_listening_subtitle">Picked to match your taste</string>
+    <string name="for_you_title">Recommended for you</string>
+    <string name="for_you_subtitle">Songs you haven\'t heard, in the styles you play most</string>
+    <string name="for_you_explore">Explore</string>
     <string name="edit_tags">Edit tags</string>
     <string name="tag_section_situations">Situations</string>
     <string name="tag_section_genres">Genres</string>

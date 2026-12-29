@@ -1,6 +1,7 @@
 package app.vitune.android
 
 import app.vitune.android.models.TagThumbnail
+import app.vitune.android.models.PlayEventRow
 import app.vitune.android.models.ArtistCount
 import android.content.ContentValues
 import android.database.SQLException
@@ -811,15 +812,34 @@ interface DatabaseAccessor {
 
     @Query(
         """
-        SELECT * FROM Song WHERE likedAt IS NOT NULL AND id NOT LIKE '$LOCAL_KEY_PREFIX%'
+        SELECT * FROM Song WHERE (likedAt IS NOT NULL OR (totalPlayTimeMs >= :heardMs AND NOT blacklisted))
+        AND id NOT LIKE '$LOCAL_KEY_PREFIX%'
         AND id NOT IN (
             SELECT songId FROM SongTagState
             WHERE (sources != '' AND taggedAt > :since) OR (sources = '' AND taggedAt > :untaggedSince)
         )
-        ORDER BY likedAt DESC LIMIT :limit
+        ORDER BY likedAt IS NULL, likedAt DESC, totalPlayTimeMs DESC LIMIT :limit
         """
     )
-    fun likedSongsNeedingTags(since: Long, untaggedSince: Long, limit: Int): List<Song>
+    /** 要分類的歌：收藏的（先做）＋聽過 30 秒以上的（「為你推薦」算偏好要用） */
+    fun songsNeedingTags(since: Long, untaggedSince: Long, limit: Int, heardMs: Long): List<Song>
+
+    // ---- Spewtify：首頁「為你推薦」 ----
+
+    @Query("SELECT songId, timestamp, playTime FROM Event WHERE timestamp >= :since AND songId NOT LIKE '$LOCAL_KEY_PREFIX%'")
+    fun playEventsSince(since: Long): List<PlayEventRow>
+
+    @Query(
+        """
+        SELECT * FROM SongTag WHERE weight > 0
+        AND songId IN (SELECT DISTINCT songId FROM Event WHERE timestamp >= :since)
+        """
+    )
+    fun tagsOfSongsPlayedSince(since: Long): List<SongTag>
+
+    /** 不推薦的歌：聽過（累計 ≥ heardMs）、收藏的、封鎖的 */
+    @Query("SELECT id FROM Song WHERE totalPlayTimeMs >= :heardMs OR likedAt IS NOT NULL OR blacklisted")
+    fun heardOrExcludedIds(heardMs: Long): List<String>
 
     @Query("SELECT artistId FROM SongArtistMap WHERE songId = :songId")
     fun artistIdsOf(songId: String): List<String>
